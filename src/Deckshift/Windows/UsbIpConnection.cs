@@ -12,8 +12,15 @@ internal sealed class UsbIpConnection : IDisposable
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "USBip");
     private static readonly string Client = Path.Combine(Folder, "usbip.exe");
     private const string Host = "127.0.0.1";
+    // Windows can remove an Xbox USB device without a HID device-list event.
+    private const int VerifyInterval = 12000;
     private readonly string _service, _bus;
     private byte _hub;
+    private readonly object _gate = new();
+    private Timer? _verify;
+    private int _checking;
+    private bool _suspect;
+    private volatile bool _lost;
     internal static bool Available => File.Exists(Client) &&
         Version.TryParse(FileVersionInfo.GetVersionInfo(Client).FileVersion, out var version) &&
         version >= new Version(0, 9, 8, 1);
@@ -44,7 +51,42 @@ internal sealed class UsbIpConnection : IDisposable
             "-b", connection._bus, "--once", "--terse", "--receive-mode", "low-latency");
         if (!byte.TryParse(output.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out connection._hub) || connection._hub == 0)
             throw new IOException("USB/IP returned an invalid port. Check the driver version in Deck Manager.");
+        // The native device accepts state updates even after Windows has removed
+        // its USB port. Verify the specific session following enumeration/removal
+        // and infrequently thereafter. Never launch the CLI on the input thread.
+        connection._verify = new Timer(connection.Inspect, null, 2400, VerifyInterval);
+        HidSharp.DeviceList.Local.Changed += connection.DevicesChanged;
         return connection;
+    }
+
+    private void DevicesChanged(object? sender, EventArgs args)
+    {
+        lock (_gate) _verify?.Change(1000, VerifyInterval);
+    }
+
+    public void Check()
+    {
+        if (_lost) throw new IOException("Windows disconnected SDC’s virtual controller. Reconnecting…");
+    }
+
+    private void Inspect(object? _)
+    {
+        if (Interlocked.Exchange(ref _checking, 1) != 0) return;
+        try
+        {
+            byte hub = _hub;
+            if (hub == 0 || _lost) return;
+            string listing = Run(2500, default, "port");
+            if (Matches(listing, hub, Port, _bus)) { _suspect = false; return; }
+            if (_suspect) _lost = true;
+            else
+            {
+                _suspect = true;
+                lock (_gate) _verify?.Change(750, VerifyInterval);
+            }
+        }
+        catch (Exception) { /* A failed status query alone is not evidence of removal. */ }
+        finally { Volatile.Write(ref _checking, 0); }
     }
 
     private static string Run(int milliseconds, CancellationToken cancellation, params string[] args)
@@ -92,6 +134,8 @@ internal sealed class UsbIpConnection : IDisposable
 
     public void Dispose()
     {
+        HidSharp.DeviceList.Local.Changed -= DevicesChanged;
+        lock (_gate) { _verify?.Dispose(); _verify = null; }
         byte hub = _hub;
         _hub = 0;
         if (hub == 0) return;

@@ -10,6 +10,12 @@ internal static partial class Program
     {
         Console.WriteLine("Driver enumeration: " + DriverProbe.Detect());
         if (args.Contains("--integration")) Integration();
+        if (args.Contains("--github-check"))
+        {
+            var login = new GitHubIssues().Account(CancellationToken.None).GetAwaiter().GetResult();
+            Require(ReportConsent.IsLogin(login), "GitHub CLI account check failed.");
+            Console.WriteLine("GitHub CLI account verified read-only. No issues created.");
+        }
         if (args.Contains("--download")) VerifyDownload().GetAwaiter().GetResult();
         if (args.Contains("--update-audit")) VerifyUpdates().GetAwaiter().GetResult();
         if (args.Contains("--legacy-devices")) LegacyDevices();

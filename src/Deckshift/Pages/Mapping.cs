@@ -188,7 +188,11 @@ internal sealed partial class ControllerWindow
             Columns(Range("Noise threshold", m.Threshold, 0, 50, v => { m.Threshold = v; Changed(); }, format: n => $"{n/10.0:F1} °/s"),
                 Setting("Native PS motion", "Send sensor data to PS4 and PS5 games.", Switch("Native PlayStation motion", m.NativeMotion, v => { m.NativeMotion = v; Changed(); })), 32),
             Divider(14), Setting("Motion calibration", "Correct drift with the Deck resting on a flat surface.", Btn("Calibrate", Calibrate, "target")));
-        var result = Stack(Columns(Pad(true), Pad(false)), Card(card).MarginOf(0, 16));
+        var result = Stack(Columns(Pad(true), Pad(false)));
+        if (Profile.Virtual && !Profile.Touchpad)
+            result.Children.Add(Card(Option("Ignore stray pad touches", "Automatic pads keep their click bindings. Disable to add left D-pad and right stick motion, or choose an explicit behavior above.",
+                Profile.GuardPadTouches, on => { Profile.GuardPadTouches = on; Changed(true); })).MarginOf(0, 16));
+        result.Children.Add(Card(card).MarginOf(0, 16));
         _render = live =>
         {
             foreach (var meter in meters) meter(live.Raw);

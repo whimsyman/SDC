@@ -6,21 +6,27 @@ internal sealed partial class ControllerWindow
 {
     private FrameworkElement Profiles()
     {
-        Header(Head("Profiles", 29), Row(Btn("Vice City", ViceCityDialog, "game").MarginOf(0, 0, 8),
-            Btn("Import", Import, "download", ghost: true).MarginOf(0, 0, 8),
-            Btn("New profile", NewProfile, "plus", true)));
-        var list = Stack(Card(Setting("Switch profiles for games",
-            "Use the linked profile while a game is in front. Return to your selected profile afterward.",
-            Switch("Switch profiles for games", _config.LinkGames, on => { _config.LinkGames = on; Changed(true); }), "profiles")).MarginOf(0, 0, 0, 16));
-        foreach (var p in _config.Profiles)
+        Header(Head("Game profiles", 29), Row(Btn("Import", Import, "download", ghost: true).MarginOf(0, 0, 8),
+            Btn("Link game", () => LinkGameDialog(Profile), "game").MarginOf(0, 0, 8),
+            Btn("New preset", NewProfile, "plus", true)));
+        int games = _config.Profiles.Sum(p => p.Games.Count);
+        var list = Stack(Card(Stack(Setting("Switch profiles for games",
+            "Use a linked preset while a game is in front. Return to your selected preset afterward.",
+            Switch("Switch profiles for games", _config.LinkGames, on => { _config.LinkGames = on; Changed(true); }), "profiles"),
+            Divider(10),
+            Sides(Text($"{_config.Profiles.Count} presets   ·   {games} linked applications", 13, Mid),
+                Row(SmallLink("Game guides", GameGuides), SmallLink("Manage links", ManageLinks).MarginOf(13)))), 17).MarginOf(0, 0, 0, 16));
+        foreach (var p in _config.Profiles.OrderByDescending(p => p == Profile).ThenByDescending(p => p.Games.Count > 0))
         {
             bool selected = p == Profile;
             var name = Head(p.Name, 17);
-            var detail = Note(Labels.Describe(p.Output) + (p.Games.Count == 0 ? "" : "  ·  " + string.Join(", ", p.Games)));
+            var detail = Text(Labels.Describe(p.Output) + (p.Games.Count == 0 ? "" : "  ·  " + string.Join(", ", p.Games.Take(3))) +
+                (p.Games.Count > 3 ? $"  +{p.Games.Count - 3}" : ""), 13, Mid);
             var activate = Btn(selected ? "Selected" : "Select", () => Select(p), selected ? "check" : null, ghost: selected);
             if (selected) { activate.Foreground = Accent; activate.Content = Row(Ui.Icon("check", 17, Accent).MarginOf(0, 0, 8), Inherit("Selected")); }
             var row = Sides(Stack(name, detail.MarginOf(0, 3)).MarginOf(0, 0, 10),
-                Row(activate, Btn("Edit", () => ProfileDetails(p), "sliders").MarginOf(10)),
+                Row(activate, Glyph("game", "Link a game to " + p.Name, () => LinkGameDialog(p)).MarginOf(8),
+                    Btn("Edit", () => ProfileDetails(p), "sliders").MarginOf(8)),
                 Tile(p.Output switch { OutputKind.KeyboardMouse => "keyboard", OutputKind.SteamInput => "out", _ => "game" }, 41).MarginOf(0, 0, 16));
             var card = Card(row, 17);
             if (selected) card.BorderBrush = Accent;
@@ -32,7 +38,7 @@ internal sealed partial class ControllerWindow
     private void ProfileDetails(Profile p)
     {
         void Rename() => NameDialog("Rename profile", p.Name, n => { p.Name = UniqueName(n, p); Changed(true); });
-        void Duplicate() => NameDialog("Duplicate profile", UniqueName(p.Name + " copy"), n => AddProfile(SettingsFile.Clone(p), n));
+        void Duplicate() => NameDialog("Duplicate profile", UniqueName(p.Name + " copy"), n => AddProfile(PresetLibrary.Copy(p), n));
         var links = new StackPanel();
         foreach (var game in p.Games)
             links.Children.Add(Sides(Text(game), Glyph("x", "Unlink " + game, () => { p.Games.Remove(game); Changed(true); ProfileDetails(p); })));
@@ -45,8 +51,8 @@ internal sealed partial class ControllerWindow
         Sheet(p.Name, Stack(
             Sides(Note(Labels.Describe(p.Output), 14), Btn("Select & configure", () => { Select(p); Navigate("home"); }, "game", true)),
             Divider(16), Head("Linked games", 16).MarginOf(0,0,0,6), links,
-            Row(Btn("Browse", () => Try(() => LinkFile(p)), "folder"),
-                Btn("Enter name", () => NameDialog("Game executable", "game.exe", n => Link(p,n)), "keyboard", ghost:true).MarginOf(7)).MarginOf(0, 12),
+            Row(Btn("Link game", () => LinkGameDialog(p), "game"),
+                Btn("Open apps", () => RunningGames(p), "out", ghost:true).MarginOf(7)).MarginOf(0, 12),
             Divider(16),
             Row(Btn("Rename", Rename, "rename", ghost:true), Btn("Duplicate", Duplicate, "copy", ghost:true),
                 Btn("Export", () => Try(() => Export(p)), "upload", ghost:true), delete)), 565);
@@ -70,41 +76,26 @@ internal sealed partial class ControllerWindow
         Select(p);
     }
 
-    private void NewProfile()
-    {
-        var templates = Profile.Presets();
-        templates.Insert(1, new Profile { Output = OutputKind.DualShock4, Name = "PS4" });
-        templates.Insert(2, new Profile { Output = OutputKind.DualSense, Name = "PS5" });
-        templates.Insert(1, new Profile { Output = OutputKind.PlayStation3, Name = "PS3 · DirectInput" });
-        templates.Insert(1, new Profile { Output = OutputKind.PlayStation2, Name = "PS2 · DirectInput" });
-        Choose("Start from a layout", templates.Select(p => (p, p.Name)), templates[0],
-            p => NameDialog("New profile", UniqueName(p.Name), n => AddProfile(p, n)));
-    }
-
     private void LinkFile(Profile p)
     {
-        var file = new OpenFileDialog { Filter = "Windows application|*.exe", Title = "Choose the game executable" };
-        if (file.ShowDialog(this) == true) Link(p, Path.GetFileName(file.FileName));
+        var file = new OpenFileDialog { Filter = "Windows application|*.exe", Title = "Choose one or more game executables", Multiselect = true };
+        if (file.ShowDialog(this) == true) Link(p, file.SafeFileNames);
     }
 
-    private void Link(Profile profile, string value)
+    internal void Link(Profile profile, params string[] names)
     {
-        if (!value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) value += ".exe";
-        if (value.Length < 5 || value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-            value.Equals("SDC.exe", StringComparison.OrdinalIgnoreCase) || value.Equals("DeckManager.exe", StringComparison.OrdinalIgnoreCase))
-        { Toast("Choose a game executable such as game.exe.", true); return; }
+        var games = names.Select(PresetLibrary.Executable).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         void Assign()
         {
-            if (profile.Games.Count >= 256 && !profile.Games.Contains(value, StringComparer.OrdinalIgnoreCase))
-            { Toast("Remove a game link before adding more.", true); return; }
-            foreach (var p in _config.Profiles) p.Games.RemoveAll(g => g.Equals(value, StringComparison.OrdinalIgnoreCase));
-            profile.Games.Add(value);
+            PresetLibrary.Assign(_config, profile, games);
             _skipExe = null;
             Changed(true); ProfileDetails(profile);
+            if (!_config.LinkGames) Toast("Saved. Turn on Switch profiles for games to activate links.");
         }
-        var existing = _config.Profiles.Find(p => p.Games.Contains(value, StringComparer.OrdinalIgnoreCase));
-        if (existing != null && existing != profile)
-            Confirm("Move game link?", value + " is linked to " + existing.Name + ".", "Move link", Assign);
+        var existing = _config.Profiles.Where(p => p != profile && p.Games.Intersect(games, StringComparer.OrdinalIgnoreCase).Any()).ToArray();
+        if (existing.Length > 0)
+            Confirm("Move game links?", "Move matching links from " + string.Join(", ", existing.Select(p => p.Name)) +
+                " to " + profile.Name + "? Both presets will be kept.", "Move links", Assign);
         else Assign();
     }
 
@@ -153,8 +144,8 @@ internal sealed partial class ControllerWindow
                 Switch("Profile notifications", _config.NotifyChanges, on => { _config.NotifyChanges = on; Changed(); })))),
             Card(vibration).MarginOf(0, 16),
             Card(Stack(Head("Compatibility"), Divider(14),
-                Setting("Hand off when Steam is running", "Disconnect SDC’s virtual controller whenever the Steam client is open.",
-                    Switch("Hand off to Steam", _config.YieldToSteam, on => { _config.YieldToSteam = on; Changed(); })),
+                Setting("Game input & reporting", "Choose which app handles your games, check for duplicates and manage public reports.",
+                    Btn("Input health", () => Navigate("health"), "target")),
                 Divider(), Setting("Steam game detection", "Resolve duplicate input and check Windows recognition.", Btn("Steam help", SteamHelp, "info")),
                 Divider(), Setting("Virtual gamepad drivers", "Check USB/IP and ViGEmBus availability.", Btn("Driver setup", DriverDialog, "driver")),
                 Divider(), Setting("Reopen the controller", "Release outputs, reconnect the Deck and scan drivers.", Btn("Reconnect", () =>

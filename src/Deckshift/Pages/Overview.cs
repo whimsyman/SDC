@@ -92,7 +92,9 @@ internal sealed partial class ControllerWindow
                 Effective.ViceKeys ? "Y switches between walking and driving. Use R5 to correct the layout after a cutscene."
                 : "Select Joypad in classic games. You can also use the Vice City PC keys profile.", "game", "Vice City", ViceCityDialog);
         else if (_steam && Effective.Virtual)
-            (title, detail, icon, button, action) = ("Steam is running", "If you get double inputs, use the Steam Input profile or disable Steam Input for that game.", "game", "Steam help", SteamHelp);
+            (title, detail, icon, button, action) = ("Steam is running", _config.SteamGames && !_config.Source.External ?
+                "Steam takes over detected Steam games. Linked game profiles take priority." :
+                "If a press registers twice, check which controller is active for this game.", "game", "Input health", () => Navigate("health"));
         else
             (title, detail, icon, button, action) = (Effective.Name + "  ·  " + Labels.Describe(Effective.Output), "Select a control on the Deck to change its binding. Test your setup before launching a game.", "pulse", "Test inputs", () => Navigate("test"));
         var box = Card(Setting(title, detail, Btn(button, action, primary: primary), icon), 18);
@@ -126,31 +128,72 @@ internal sealed partial class ControllerWindow
         Sheet("Controller output", body, 514);
     }
 
+    private bool _installingUsb;
+
+    private async void InstallGamepadDriver()
+    {
+        if (_installingUsb || _preview || _stopped) return;
+        _installingUsb = true;
+        try
+        {
+            Toast("Verifying the included USB/IP installer…");
+            int code = await GamepadSetup.InstallLocalAsync();
+            if (_stopped) return;
+            _drivers = DriverProbe.Detect();
+            ApplyPlan();
+            if (!DialogOpen) RefreshPage();
+            Toast(code switch
+            {
+                1641 or 3010 => "Restart Windows to finish driver setup.",
+                0 when _drivers.UsbIp => "USB/IP detected. Check your controller in Input tester.",
+                0 => "Setup finished. Restart if prompted, then check the driver again.",
+                1602 => "Driver setup cancelled.",
+                _ => $"Driver setup exited with code {code}. Check Gamepad drivers in Deck Manager."
+            });
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        { if (!_stopped) Toast("Driver setup cancelled."); }
+        catch (Exception ex) { if (!_stopped) Toast("Couldn’t start setup. " + ex.Message); }
+        finally { _installingUsb = false; }
+    }
+
     internal void DriverDialog()
     {
+        var setup = Btn(_installingUsb ? "Setting up…" : "Install USB/IP", () =>
+            Confirm("Install USB/IP?", "SDC will verify the included USB/IP 0.9.8.1 installer and ask for administrator approval. Review the publisher and keep the default folder. Cancel if asked to enable test signing or disable Windows security.",
+                "Start setup", InstallGamepadDriver), "download", true);
+        setup.IsEnabled = !_installingUsb && File.Exists(GamepadSetup.LocalPath) && !_preview;
+        var actions = Row();
+        if (!_drivers.UsbIp) actions.Children.Add(setup.MarginOf(0, 0, 8));
+        actions.Children.Add(Btn("Deck Manager", () => { Dismiss(); Try(() => Suite.Request(Signal.OpenDrivers)); }, "driver", _drivers.UsbIp));
+        actions.Children.Add(Btn("Check again", () => { _drivers = DriverProbe.Detect(); ApplyPlan(); DriverDialog(); }, "refresh", ghost: true).MarginOf(8));
         Sheet("Virtual controller setup", Stack(
-            Note("Choose USB/IP for all five formats. Leave its install folder at the default for PS2 and PS3. Existing ViGEmBus installations can handle Xbox 360 and PS4.", 14),
+            Note("One driver covers all five formats. SDC handles the mapping, mouse and vibration. No separate controller app is needed.", 14),
             Divider(16),
             Setting("USB/IP 0.9.8.1", "Xbox 360, PS2, PS3, PS4 and PS5", Badge(_drivers.UsbIp ? "Detected" : "Not found", _drivers.UsbIp ? "Mint" : "Low")),
             Divider(16),
             Setting("ViGEmBus", "Optional legacy driver for Xbox 360 and PS4", Badge(_drivers.ViGEm ? "Detected" : "Not found", _drivers.ViGEm ? "Mint" : "Low")),
             Divider(16),
-            Note("Deck Manager includes the signed driver installers. Review Windows prompts before installing. Leave test signing and Windows security settings unchanged.", 14),
-            Row(Btn("Open driver setup", () => { Dismiss(); Try(() => Suite.Request(Signal.OpenDrivers)); }, "driver", true),
-                Btn("Check again", () => { _drivers = DriverProbe.Detect(); ApplyPlan(); DriverDialog(); }, "refresh", ghost: true).MarginOf(10)).MarginOf(0, 20)
+            Note(_drivers.UsbIp ? "USB/IP is already installed. Choose your output on Overview and check it in Input tester." :
+                !File.Exists(GamepadSetup.LocalPath) && !_preview ? "Included installer missing. Extract the entire release or use Deck Manager to restore USB/IP." :
+                "Install the included USB/IP driver once. Keep the default folder and restart if prompted. You can leave ViGEmBus uninstalled.", 14),
+            actions.MarginOf(0, 20)
         ), 566);
     }
 
     private void SteamHelp()
     {
         Sheet("Play with Steam", Stack(
-            Head("Use SDC’s virtual controller", 16),
+            Head("One controller per game", 16),
+            Note("Automatic mode releases the built-in Deck controls in Steam menus and detected Steam games. SDC resumes for other games. An explicit game link takes priority.", 14).MarginOf(0, 6),
+            Divider(14), Head("Use SDC’s virtual controller", 16),
             Note("Select an output before starting the game. Check Steam → Settings → Controller and Windows Game Controllers. PS2 and PS3 appear as generic SDC gamepads. For duplicate input, set the game’s Properties → Controller override to Disable Steam Input.", 14).MarginOf(0, 6),
             Divider(17), Head("Use Steam’s own layout", 16),
             Note("Choose the Steam Input profile to let Steam manage the Deck itself. You can also turn on automatic handoff in Settings. The virtual controller disconnects while Steam owns the Deck.", 14).MarginOf(0, 6),
             Divider(17), Note("Some games only accept XInput. A PlayStation profile can also appear as an audio device. Keep the Deck speakers selected in Windows sound settings.", 14),
             Row(Btn("Windows controllers", () => Try(() => Suite.Open("joy.cpl")), "game"),
-                Btn("Open Steam", () => Try(() => Suite.Open("steam://open/settings/controller")), "out", ghost: true).MarginOf(8)).MarginOf(0, 18)
+                Btn("Open Steam", () => Try(() => Suite.Open("steam://open/settings/controller")), "out", ghost: true).MarginOf(8),
+                Btn("Input health", () => Navigate("health"), ghost: true).MarginOf(8)).MarginOf(0, 18)
         ), 564);
     }
 }

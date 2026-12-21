@@ -5,6 +5,7 @@ namespace Deckshift.Core;
 public enum HapticSide { Left, Right, Both }
 public enum HapticDevice { None, SteamDeck, DualShock3, DirectInput }
 public enum ButtonFeedback { Off, Auto, Always }
+public enum HapticPreset { DeckTouch, Balanced, GameOnly }
 public enum FeedbackWrite { None, Rumble, Pulse }
 
 public sealed class HapticSettings
@@ -21,6 +22,17 @@ public sealed class HapticSettings
     public bool MotorTaps { get; set; }
     public bool PulseRumble { get; set; }
     public bool BoostQuiet { get; set; } = true;
+
+    // Keep master, actuator balance, driver workarounds and game mix intact.
+    public void Apply(HapticPreset preset)
+    {
+        Buttons = preset == HapticPreset.Balanced ? ButtonFeedback.Auto : ButtonFeedback.Off;
+        Touch = preset == HapticPreset.DeckTouch ? 58 : 80;
+        TriggerClicks = preset == HapticPreset.Balanced;
+        ScrollTicks = PadClicks = preset != HapticPreset.GameOnly;
+        PadTexture = preset == HapticPreset.DeckTouch;
+        BoostQuiet = preset == HapticPreset.Balanced;
+    }
 
     public void Validate()
     {
@@ -87,8 +99,10 @@ public sealed class HapticMixer
         var settings = p.Haptics;
         var active = Tuning.WithThresholds(input, p, _held);
         var rising = active & ~_held | mapped.Tap;
-        bool textureL = Moved(active, DeckButton.LeftPadTouch, input.LeftPad, ref _leftAnchor);
-        bool textureR = Moved(active, DeckButton.RightPadTouch, input.RightPad, ref _rightAnchor);
+        bool textureL = Moved(active, DeckButton.LeftPadTouch, input.LeftPad, ref _leftAnchor) &&
+            (mapped.Pointer == PointerSource.LeftPad || p.EffectivePad(true) != PadMode.Off);
+        bool textureR = Moved(active, DeckButton.RightPadTouch, input.RightPad, ref _rightAnchor) &&
+            (mapped.Pointer == PointerSource.RightPad || p.EffectivePad(false) != PadMode.Off);
         _held = active;
 
         var levels = default(MotorLevels);
@@ -133,7 +147,7 @@ public sealed class HapticMixer
                     levels = Sides(!right, right, 185);
                     source = HapticSource.Scroll;
                 }
-                else if (settings.PadTexture && (textureL || textureR) && now >= _nextTick)
+                else if (settings.PadTexture && !mapped.RejectedJump && (textureL || textureR) && now >= _nextTick)
                 {
                     levels = Sides(textureL, textureR, 165);
                     source = HapticSource.Texture;

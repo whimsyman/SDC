@@ -49,8 +49,8 @@ internal static class MachineInfo
 
 internal sealed record Installer(string Name, string FileName, long Size, string Hash, string Source)
 {
-    public static readonly Installer UsbIp = new("USB/IP", "USBip-0.9.8.1-x64.exe", 26083632,
-        "38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A",
+    public static readonly Installer UsbIp = new("USB/IP", GamepadSetup.FileName, GamepadSetup.Size,
+        GamepadSetup.Hash,
         "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe");
     public static readonly Installer Vigem = new("ViGEmBus", "ViGEmBus_1.22.0_x64_x86_arm64.exe", 6278576,
         "89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A",

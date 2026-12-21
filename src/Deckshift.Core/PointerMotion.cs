@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Deckshift.Core;
 
 public enum PointerPreset { Steady, Balanced, Fast }
-public enum PointerSource { Idle, LeftPad, RightPad, Stick, Gyro }
+public enum PointerSource { Idle, LeftPad, RightPad, Stick, Gyro, Glide }
 
 public sealed class PointerSettings
 {
@@ -14,6 +14,9 @@ public sealed class PointerSettings
     public int Stability { get; set; } = 52;
     public int Smoothing { get; set; } = 46;
     public int PrecisionSpeed { get; set; } = 35;
+    public int Acceleration { get; set; } = 58;
+    public int Inertia { get; set; }
+    public bool PixelPointer { get; set; } = true;
     public bool ClickGuard { get; set; } = true;
     public bool PadPriority { get; set; } = true;
     public bool RejectJumps { get; set; } = true;
@@ -31,12 +34,14 @@ public sealed class PointerSettings
         Stability = Math.Clamp(Stability, 0, 100);
         Smoothing = Math.Clamp(Smoothing, 0, 100);
         PrecisionSpeed = Math.Clamp(PrecisionSpeed, 10, 80);
+        Acceleration = Math.Clamp(Acceleration, 0, 85);
+        Inertia = Math.Clamp(Inertia, 0, 100);
     }
 
     public static PointerSettings Preset(PointerPreset preset) => preset switch
     {
-        PointerPreset.Steady => new() { PadSpeed = 78, StickSpeed = 75, StickCenter = 20, Stability = 82, Smoothing = 75, ScrollSpeed = 80 },
-        PointerPreset.Fast => new() { PadSpeed = 130, StickSpeed = 125, StickCenter = 13, Stability = 33, Smoothing = 22, ScrollSpeed = 115 },
+        PointerPreset.Steady => new() { PadSpeed = 78, StickSpeed = 75, StickCenter = 20, Stability = 82, Smoothing = 75, ScrollSpeed = 80, Acceleration = 68 },
+        PointerPreset.Fast => new() { PadSpeed = 130, StickSpeed = 125, StickCenter = 13, Stability = 33, Smoothing = 22, ScrollSpeed = 115, Acceleration = 35 },
         _ => new()
     };
 }
@@ -47,6 +52,7 @@ internal sealed class ContactFilter
 {
     private Vector2 _last, _smooth, _anchor;
     private bool _tracking, _suspect;
+    public bool Rejected { get; private set; }
     private float _guard;
     private Vector2 _clickOrigin;
 
@@ -61,6 +67,7 @@ internal sealed class ContactFilter
 
     public Vector2 Step(Vector2 position, bool touching, bool clickEdge, float dt, PointerSettings options)
     {
+        Rejected = false;
         if (!touching) { Reset(); return default; }
         if (!_tracking) { Anchor(position); return default; }
 
@@ -70,6 +77,7 @@ internal sealed class ContactFilter
         float maxTravel = Math.Clamp(dt * 75, .30f, .82f);
         if (options.RejectJumps && step.LengthSquared() > maxTravel * maxTravel)
         {
+            Rejected = true;
             if (_suspect) { Anchor(position); _guard = 0; }
             else _suspect = true;
             return default;
@@ -149,6 +157,8 @@ internal sealed class PointerMotion
     private readonly TapGesture _tapLeft = new(), _tapRight = new();
     private readonly ContactFilter _left = new(), _right = new();
     private Vector2 _fraction, _leftVelocity, _rightVelocity;
+    private Vector2 _swipe, _glide;
+    private float _contactTime, _glideTime;
     private float _wheelL, _wheelR, _padPriority;
     private PointerSource _lastSource;
     private int _clicks;
@@ -187,6 +197,7 @@ internal sealed class PointerMotion
             left, state.LeftPad, blocked, dt, 2, ref frame.Keys)) frame.Tap = DeckButton.LeftPadClick;
         var leftDelta = _left.Step(state.LeftPad, left, edge && leftMode == PadMode.Mouse, dt, options);
         var rightDelta = _right.Step(state.RightPad, right, edge && rightMode == PadMode.Mouse, dt, options);
+        frame.RejectedJump = _right.Rejected || _left.Rejected;
 
         if (p.LeftPad.InvertY) leftDelta.Y *= -1;
         if (p.RightPad.InvertY) rightDelta.Y *= -1;
@@ -205,7 +216,55 @@ internal sealed class PointerMotion
         else if (left && leftMode == PadMode.Mouse) { pointer = leftDelta; source = PointerSource.LeftPad; }
         if (source != PointerSource.Idle) _padPriority = .060f;
         else _padPriority = Math.Max(0, _padPriority - dt);
-        pointer *= 670 * options.PadSpeed / 100f;
+        // Reduce gain for small movements, reaching the old full travel on a
+        // quick swipe. Velocity is in pad units per second, not per USB packet.
+        // Preserve raw relative motion in keyboard/mouse game layouts.
+        bool accelerated = desktop || steam;
+        float acceleration = accelerated ? options.Acceleration / 100f : 0;
+        float speed = pointer.Length() / dt;
+        float t = Math.Clamp((speed - .5f) / 9f, 0, 1);
+        float gain = 1 - acceleration * (1 - t * t * (3 - 2 * t));
+        pointer *= 670 * options.PadSpeed / 100f * gain;
+        frame.PixelPointer = desktop && options.PixelPointer;
+        frame.Precision = precision || options.TouchPrecision && state.Has(DeckButton.LeftStickTouch) &&
+            (steam || desktop);
+        // Momentum is opt-in, only for the desktop right pad. It cannot affect
+        // aim, dragging, fine positioning or scrolling on the other pad.
+        bool stop = !desktop || changed || options.Inertia == 0 || frame.Precision || frame.RejectedJump ||
+            left || clicks != 0 || edge || frame.Keys != default || gyro != default || state.RightStick.LengthSquared() > .04f;
+        if (stop)
+        {
+            _swipe = _glide = default;
+            _contactTime = _glideTime = 0;
+        }
+        else if (source == PointerSource.RightPad)
+        {
+            _glide = default;
+            _glideTime = 0;
+            _contactTime += dt;
+            _swipe = Vector2.Lerp(_swipe, pointer / dt, 1 - MathF.Exp(-dt / .014f));
+            if (speed < .3f) _swipe = default;
+        }
+        else
+        {
+            if (_contactTime >= .024f && _swipe.LengthSquared() >= 650 * 650)
+            {
+                _glide = Vector2.Normalize(_swipe) * Math.Min(3600, _swipe.Length());
+                _glideTime = 0;
+            }
+            _contactTime = 0;
+            _swipe = default;
+            if (_glide.LengthSquared() > 50 * 50 && _glideTime < .55f)
+            {
+                float tau = .02f + .0012f * options.Inertia;
+                float decay = MathF.Exp(-dt / tau);
+                pointer += _glide * (tau * (1 - decay));
+                _glide *= decay;
+                _glideTime += dt;
+                source = PointerSource.Glide;
+            }
+            else _glide = default;
+        }
 
         if (options.PadPriority && _padPriority > 0) _leftVelocity = _rightVelocity = default;
         else
@@ -225,8 +284,6 @@ internal sealed class PointerMotion
         }
         if (_lastSource != source) _fraction = default;
         _lastSource = frame.Pointer = source;
-        frame.Precision = precision || options.TouchPrecision && state.Has(DeckButton.LeftStickTouch) &&
-            (steam || desktop);
         if (frame.Precision) pointer *= options.PrecisionSpeed / 100f;
         _fraction += new Vector2(pointer.X, -pointer.Y);
         frame.MouseX = (int)_fraction.X;
@@ -242,6 +299,6 @@ internal sealed class PointerMotion
         float tau = options.Smoothing * .00022f;
         float alpha = tau == 0 ? 1 : 1 - MathF.Exp(-dt / tau);
         filtered = Vector2.Lerp(filtered, direction, alpha);
-        return filtered * (280 + 1070 * filtered.Length());
+        return filtered * (165 + 970 * filtered.Length());
     }
 }

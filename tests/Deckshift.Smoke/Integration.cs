@@ -26,6 +26,8 @@ internal static partial class Program
             !UsbIpConnection.Matches(listing.Replace("127.0.0.1", "192.0.2.1"), 1, 52101, "1-1"),
             "USB/IP cleanup must match the hub port, server address and bus ID.");
         DesktopEvents();
+        QualitySessions();
+        ReportingTests().GetAwaiter().GetResult();
         LegacyLoopback();
         foreach(var kind in new[]{OutputKind.Xbox360, OutputKind.PlayStation2, OutputKind.PlayStation3, OutputKind.DualShock4, OutputKind.DualSense})
         {
@@ -68,9 +70,10 @@ internal static partial class Program
         panel.Update(new DeckState { LeftStick=new(.7f,0) },100);
         panel.Update(new DeckState { LeftStick=new(.7f,0) },101);
         panel.Update(new DeckState { LeftStick=new(.7f,0) },451);
-        panel.Update(new DeckState { Buttons=DeckButton.B },455);
-        panel.Update(new DeckState { Buttons=DeckButton.B },466);
-        panel.Update(new DeckState { Buttons=DeckButton.A },481);
+        panel.Update(new DeckState { LeftStick=new(.7f,0) },620);
+        panel.Update(new DeckState { Buttons=DeckButton.B },625);
+        panel.Update(new DeckState { Buttons=DeckButton.B },646);
+        panel.Update(new DeckState { Buttons=DeckButton.A },681);
         Require(signals.SequenceEqual([Signal.PanelRight,Signal.PanelRight,Signal.PanelBack,Signal.PanelAccept]),"Overlay repeat and edge behavior");
         var repeat=new NavigationRepeat();
         bool Arrow(long time)
@@ -81,7 +84,7 @@ internal static partial class Program
             Require(frame.Keys.Has(0x0d),"Navigation can't repeat select");
             return frame.Keys.Has(0x26);
         }
-        Require(Arrow(100) && Arrow(479) && !Arrow(480) && Arrow(484) && !Arrow(566), "Repeat held direction");
+        Require(Arrow(100) && Arrow(619) && !Arrow(620) && Arrow(624) && !Arrow(760), "Repeat held direction");
         Console.WriteLine("Overlay navigation, driver capabilities, fan protocol and desktop switching passed.");
     }
 

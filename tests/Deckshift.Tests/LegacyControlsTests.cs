@@ -23,6 +23,9 @@ public sealed class LegacyControlsTests
     {
         var p = new Profile { Output = output };
         Assert.True(p.PlayStation && p.Virtual && p.ClassicPad && !p.Touchpad);
+        Assert.Equal(PadMode.Off, p.EffectivePad(true));
+        Assert.Equal(PadMode.Off, p.EffectivePad(false));
+        p.GuardPadTouches = false;
         Assert.Equal(PadMode.DPad, p.EffectivePad(true));
         Assert.Equal(PadMode.RightStick, p.EffectivePad(false));
         Assert.Equal(ActionId.L3, p.Binding(DeckButton.LeftPadClick));

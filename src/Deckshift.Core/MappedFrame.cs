@@ -57,6 +57,8 @@ public struct MappedFrame
     public PointerSource Pointer;
     public DeckButton Tap;
     public bool Precision;
+    public bool PixelPointer;
+    public bool RejectedJump;
     public Command Commands;
     public readonly bool Has(PadButtons mask) => (Buttons & mask) == mask;
 }
@@ -78,6 +80,7 @@ public static class Tuning
         unit = settings.Curve switch
         {
             Curve.Precise => unit * unit,
+            Curve.Gentle => unit * (.65f + .35f * unit),
             Curve.Cubic => unit * unit * unit,
             Curve.Quick => MathF.Sqrt(unit),
             _ => unit

@@ -21,7 +21,7 @@ internal static partial class Program
         Ui.LoadTheme(false);
         var controller = new ControllerWindow(() => { }, true);
         Prepare(controller);
-        foreach (var page in new[] { "home", "mapping", "sticks", "pads", "feel", "test", "profiles", "settings" })
+        foreach (var page in new[] { "home", "mapping", "sticks", "pads", "feel", "test", "profiles", "settings", "health" })
         {
             controller.Navigate(page); Capture(controller, "sdc-" + page);
         }
@@ -38,6 +38,12 @@ internal static partial class Program
         Capture(controller, "sdc-connecting");
         Require(Children<TextBlock>(controller).Any(t => t.Text.StartsWith("Connecting ")), "Missing gamepad setup status.");
         controller.RenderLive(new LiveState());
+        controller.Navigate("health"); Capture(controller, "health-handheld");
+        controller.SignalDetails(); Capture(controller, "sdc-diagnostics"); controller.Dismiss();
+        controller.BlackOpsDialog(); Capture(controller, "sdc-black-ops"); controller.Dismiss();
+        controller.TuneButtons(); Capture(controller, "sdc-response"); controller.Dismiss();
+        controller.ReportSetup(); Capture(controller, "sdc-report-setup"); controller.Dismiss();
+        controller.ReportPreview(); Capture(controller, "sdc-report-preview"); controller.Dismiss();
         controller.ShowFeel(false); Capture(controller, "pointer-handheld");
         Button FindButton(string name) => Children<Button>(controller).First(x =>
             System.Windows.Automation.AutomationProperties.GetName(x) == name);
@@ -45,6 +51,7 @@ internal static partial class Program
             System.Windows.Automation.AutomationProperties.GetName(x) == name);
         void Press(string name)
         {
+            controller.UpdateLayout();
             Require(controller.RouteKey(Key.Enter, FindButton(name)), "Could not activate " + name);
             controller.UpdateLayout();
         }
@@ -64,6 +71,9 @@ internal static partial class Program
             new(176, 176), HapticSource.Test), RecentGame: new(new(180, 98), HapticSource.Game),
             LastGameAt: Environment.TickCount64 - 12000));
         Capture(controller, "haptics-sample");
+        Press("Feedback presets");
+        Press("Deck touch");
+        Require(!controller.DialogOpen && FindSlider("Master").Value == 80, "Feedback preset changed master strength.");
         controller.RenderLive(new LiveState());
         controller.Navigate("home");
         bool toggled = false;
@@ -76,7 +86,24 @@ internal static partial class Program
         controller.InputDialog(); Capture(controller, "sdc-input"); controller.Dismiss();
         controller.Navigate("mapping");
         Require(controller.RouteKey(Key.Escape,null) && controller.Page=="home" && controller.IsVisible,"B returns to overview");
-        controller.Navigate("profiles"); controller.ViceCityDialog(); Capture(controller, "sdc-vice");
+        controller.Navigate("profiles"); Capture(controller, "profiles-handheld");
+        Press("New preset"); Capture(controller, "sdc-new-preset");
+        var nameField = Children<TextBox>(controller).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "Preset name");
+        nameField.Text = "My racing game";
+        Press("Play style · Standard"); Press("Racing"); Press("Create & link");
+        Capture(controller, "sdc-link-game");
+        var gameField = Children<TextBox>(controller).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "Executable name");
+        gameField.Text = "SimulatedRacer";
+        Press("Link"); controller.Dismiss();
+        controller.ManageLinks(); Capture(controller, "sdc-manage-links");
+        Require(Children<TextBlock>(controller).Any(b => b.Text == "SimulatedRacer.exe"), "New game link missing.");
+        controller.Dismiss();
+        controller.BlackOpsDialog(); Press("Use Xbox"); Press("Link all modes");
+        controller.ManageLinks(); controller.UpdateLayout();
+        Require(Children<TextBlock>(controller).Count(b => InputRouting.BlackOpsII(b.Text)) == 3, "Black Ops II links missing.");
+        controller.Dismiss();
+        Console.WriteLine("Custom racing preset, game links and all three Black Ops II links passed via controller navigation.");
+        controller.ViceCityDialog(); Capture(controller, "sdc-vice");
         controller.LinkViceCity(VicePreset.PcKeys);
         Require(controller.Page == "home" && !controller.DialogOpen, "Vice City activation");
         controller.Navigate("mapping"); Capture(controller, "sdc-vice-mapping");
@@ -94,6 +121,14 @@ internal static partial class Program
         manager.Navigate("home");
         manager.Width = 850; manager.Height = 496;
         Capture(manager, "manager-handheld");
+        var left = DeckManager.FloatingWindow.Fit(-1920, 0, 0, 1080, 144, 1, 372, 638);
+        Require(left.X + left.Width == -14 && left.Width == 558 && left.Y == 14, "Secondary display scaling");
+        var small = DeckManager.FloatingWindow.Fit(0, 0, 1280, 800, 144, 3, 372, 638);
+        Require(small.Y >= 14 && small.Y + small.Height == 786 && small.X + small.Width == 1266, "Handheld overlay fit");
+        Require(DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.Automatic, true) &&
+            !DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.Automatic, false) &&
+            !DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.StayInGame, true) &&
+            DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.FocusPanel, false), "Fullscreen focus policy");
         Prepare(manager.Panel,372,638);
         Capture(manager.Panel, "quick-settings");
         manager.Panel.Navigate(Signal.PanelDown);

@@ -6,7 +6,7 @@ namespace Deckshift.Core;
 public enum OutputKind { Xbox360, DualShock4, DualSense, KeyboardMouse, SteamInput, PlayStation2, PlayStation3 }
 public enum PadMode { Automatic, Mouse, Scroll, DPad, LeftStick, RightStick, Touchpad, Off }
 public enum StickMode { LeftStick, RightStick, Mouse, Wasd, Arrows, DPad, Off }
-public enum Curve { Linear, Precise, Quick, Cubic }
+public enum Curve { Linear, Precise, Quick, Cubic, Gentle }
 public enum GyroMode { Off, Mouse, RightStick }
 public enum GyroGate { Always, LeftTrigger, RightTrigger, RightTouch, LeftBumper, L4, R4 }
 public enum GyroAxis { Yaw, Roll, Blended }
@@ -35,6 +35,13 @@ public sealed class StickSettings
     public Curve Curve { get; set; }
     public bool InvertX { get; set; }
     public bool InvertY { get; set; }
+    public static StickSettings Game(StickMode mode) => new()
+    {
+        Mode = mode, Curve = Curve.Gentle, Deadzone = mode == StickMode.RightStick ? 14 : 12
+    };
+
+    internal bool IsOriginalDefault(StickMode mode) => Mode == mode && Curve == Curve.Linear &&
+        Deadzone == 10 && Outer == 98 && AntiDeadzone == 0 && Sensitivity == 100 && !InvertX && !InvertY;
     public void Validate()
     {
         Deadzone = Math.Clamp(Deadzone, 0, 45);
@@ -99,8 +106,12 @@ public sealed class Profile
     public VicePreset ViceCity { get; set; }
     public Dictionary<DeckButton, ActionId> Driving { get; set; } = [];
     public Dictionary<DeckButton, ActionId> Buttons { get; set; } = DefaultButtons();
-    public StickSettings LeftStick { get; set; } = new() { Mode = StickMode.LeftStick };
-    public StickSettings RightStick { get; set; } = new() { Mode = StickMode.RightStick };
+    public StickSettings LeftStick { get; set; } = StickSettings.Game(StickMode.LeftStick);
+    public StickSettings RightStick { get; set; } = StickSettings.Game(StickMode.RightStick);
+    public int DpadReleaseMs { get; set; } = 20;
+    public int ButtonReleaseMs { get; set; } = 12;
+    public bool FourWayDpad { get; set; }
+    public bool GuardPadTouches { get; set; } = true;
     public TriggerSettings LeftTrigger { get; set; } = new();
     public TriggerSettings RightTrigger { get; set; } = new();
     public PadSettings LeftPad { get; set; } = new();
@@ -108,6 +119,7 @@ public sealed class Profile
     public MotionSettings Motion { get; set; } = new();
     public int Rumble { get; set; } = 80;
     public HapticSettings Haptics { get; set; } = new();
+    public PointerSettings? PointerOverride { get; set; }
     public bool SteamShortcuts { get; set; } = true;
     public bool TapFeedback { get; set; } = true;
 
@@ -123,6 +135,7 @@ public sealed class Profile
         if (configured != PadMode.Automatic) return configured;
         if (Touchpad) return PadMode.Touchpad;
         if (Output == OutputKind.KeyboardMouse) return left ? PadMode.Scroll : PadMode.Mouse;
+        if (GuardPadTouches) return PadMode.Off;
         return left ? PadMode.DPad : PadMode.RightStick;
     }
 
@@ -156,8 +169,8 @@ public sealed class Profile
     public static Profile Desktop(bool shooter = false)
     {
         var profile = new Profile { Name = shooter ? "WASD & mouse" : "Desktop", Output = OutputKind.KeyboardMouse };
-        profile.LeftStick.Mode = shooter ? StickMode.Wasd : StickMode.Arrows;
-        profile.RightStick.Mode = StickMode.Mouse;
+        profile.LeftStick = new() { Mode = shooter ? StickMode.Wasd : StickMode.Arrows };
+        profile.RightStick = new() { Mode = StickMode.Mouse };
         profile.Buttons = new()
         {
             [DeckButton.A] = shooter ? ActionId.Space : ActionId.Enter,
@@ -204,11 +217,14 @@ public sealed class Profile
             g.IndexOfAny(['\\', '/', ':', '*', '?']) >= 0 || g.Any(char.IsControl)))
             throw new InvalidDataException("Use executable names only for game links.");
         LeftStick.Validate(); RightStick.Validate();
+        DpadReleaseMs = Math.Clamp(DpadReleaseMs, 0, 60);
+        ButtonReleaseMs = Math.Clamp(ButtonReleaseMs, 0, 40);
         LeftTrigger.Validate(); RightTrigger.Validate();
         LeftPad.Validate(); RightPad.Validate(); Motion.Validate();
         Rumble = Math.Clamp(Rumble, 0, 100);
         Haptics ??= new();
         Haptics.Validate();
+        PointerOverride?.Validate();
     }
 }
 
@@ -221,6 +237,10 @@ public sealed class AppSettings
     public Guid SelectedId { get; set; }
     public bool LinkGames { get; set; } = true;
     public bool DesktopOnShell { get; set; } = true;
+    public bool NativeDesktop { get; set; } = true;
+    public bool SteamMenus { get; set; } = true;
+    public bool SteamGames { get; set; } = true;
+    public int InputRevision { get; set; }
     public bool YieldToSteam { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool Paused { get; set; }
@@ -234,6 +254,19 @@ public sealed class AppSettings
             Profiles.Select(p => p.Id).Distinct().Count() != Profiles.Count)
             throw new InvalidDataException("Invalid profile list.");
         foreach (var profile in Profiles) profile.Validate();
+        // Upgrade the factory stick response once. Retain any non-default tuning,
+        // including profiles explicitly changed back to linear after this migration.
+        if (InputRevision < 1)
+        {
+            // The temporary 1.2.2 Xbox patch persisted this unused field as false.
+            NativeDesktop = true;
+            foreach (var p in Profiles.Where(p => p.Virtual))
+            {
+                if (p.LeftStick.IsOriginalDefault(StickMode.LeftStick)) p.LeftStick = StickSettings.Game(StickMode.LeftStick);
+                if (p.RightStick.IsOriginalDefault(StickMode.RightStick)) p.RightStick = StickSettings.Game(StickMode.RightStick);
+            }
+            InputRevision = 1;
+        }
         SelectedId = Selected.Id;
         if (Zero == null || !Zero.Valid) Zero = new();
         if (ExternalZero == null || !ExternalZero.Valid) ExternalZero = new();

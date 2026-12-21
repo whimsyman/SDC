@@ -1,17 +1,17 @@
 # SDC and Deck Manager for Windows
 
-**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.2.1/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.2.1/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.2.1)
+**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.3.0/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.3.0/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.3.0)
 
 **One installer sets up both apps** for Steam Deck LCD and OLED running Windows x64. Each app can start in the tray at sign-in. Both startup options are checked by default. Choose the device drivers separately in Deck Manager.
 
 | App | What it does |
 | --- | --- |
-| **SDC** | Remap the Deck or a compatible wired controller. Choose Xbox 360, PS2, PS3, PS4, PS5, desktop controls or Steam Input. Includes Vice City presets. |
+| **SDC** | Remap the Deck or a compatible wired controller. Choose Xbox 360, PS2, PS3, PS4, PS5, desktop controls or Steam Input. Build and link your own game presets. |
 | **Deck Manager** | Install Valve drivers, adjust volume, brightness and power, and open quick settings with **•••** or **Ctrl + Alt + D**. Custom cooling uses an optional provider. |
 
 **Upgrading from v1.0.0?** Exit both tray apps and run the new installer once. Starting with v1.1.0, both apps share [automatic release downloads](#app-updates). Your existing profiles stay in place.
 
-**New in 1.2.1** · [Tune mouse movement and haptics](#mouse-and-haptics), test each side separately and adjust vibration in the ••• overlay. On v1.1.0, open **Settings → App updates → Check now** with prereleases enabled.
+**New in 1.3.0** · [Choose one controller per game](#game-presets-and-double-input), build presets, keep the original desktop pointer and adjust feedback. Use **Settings → App updates → Check now** with prereleases enabled.
 
 This independent, unsigned preview was tested on a Windows PC with simulated Deck input and live virtual Windows XInput, HID and DirectInput devices. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
 
@@ -30,15 +30,39 @@ This independent, unsigned preview was tested on a Windows PC with simulated Dec
 
 1. On the Deck, run **SDC-Setup-x64.exe** once. It installs SDC and Deck Manager for your Windows account. Use the included checksums to check for file changes. Keep Windows security enabled.
 2. Open **Deck Manager → Deck drivers**. Review the detected hardware. Select **Install** for missing or older packages. Save work, connect AC power, approve each Windows or vendor prompt, and restart after setup. Use **Refresh** to check versions. Windows may keep an existing driver.
-3. Open **Deck Manager → Gamepad drivers**. For all five gamepad modes, select **Set up** for USB/IP. Review the signed third-party installer before continuing. Keep its default folder for PS2 and PS3. Restart if prompted. Desktop, Vice City PC keys and Steam Input work without this driver.
+3. Open **SDC → Settings → Driver setup → Install USB/IP** if the driver is missing. The verified installer is included for offline use. Review the Windows prompts, keep the default folder and restart if prompted. One driver handles all five outputs. No separate controller mapper is required. Desktop, PC keys and Steam Input work without this driver.
 4. Open **SDC → Overview**. Select **Standard** and **Xbox** for the first test. Check the physical controls in **Input tester**. Then open **Game Controllers** and select a device's properties to test the virtual output while that window has focus.
 5. Choose an output and give Windows a few seconds to detect it before starting a game. Reopen the game if it only discovers controllers at launch. In Steam, check **Settings → Controller**. If a game sees the Deck twice, choose the Steam Input profile for Steam's mapping or try disabling Steam Input for that game when using SDC.
 
 The portable ZIP contains both apps and their runtimes. Extract the whole folder before starting either app. Keep SDC.exe, DeckManager.exe, libVIIPER.dll and Drivers together. Turn on both sign-in switches in Deck Manager settings for the portable version. Disable them before deleting or moving the portable folder.
 
+## Game presets and double input
+
+Choose **Profiles → New preset**. Name it, choose a starting layout and play style, or copy the current preset. Choose **Create & link** and select one or more game executables. You can also pick an open app or type its executable name. **Manage links** lets you move or remove links later. Profiles switch when the foreground game changes.
+
+![Creating a game preset in SDC](docs/screens/new-preset.png)
+
+**Input health → Automatic** hands the built-in Deck to Steam in its menus and recognized Steam games. It looks for games under Steam's common library folder and the Black Ops II executables while Steam is running. Explicit game links take priority. For other installs, link the executable manually.
+
+- **For SDC Xbox** link an Xbox preset, then select **Properties → Controller → Disable Steam Input** for the game in Steam. Restart the game. SDC leaves Steam preferences untouched.
+- **For native Steam controls** enable Steam Input and link the Steam Input preset. [Steam can emulate an Xbox controller](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices?language=english), so a second mapper can produce duplicate actions.
+- **For Black Ops II** open **Profiles → Game guides → Black Ops II → Choose route**. Use **Use Xbox** or **Use Steam** to link campaign, multiplayer and Zombies together. Check Steam's setting for each mode.
+
+Use **Input health → Reset counts**, press a button once in the game, then return to SDC. Compare physical and virtual face-button and D-pad totals. These counters can show what SDC sent. They cannot see a second mapper's output inside a game. **Tune buttons** adjusts short release gaps, direction changes and four-way movement. The first press registers immediately.
+
+![Input health on a handheld display](docs/screens/input-health.png)
+
+### Optional public reports
+
+Sharing starts off. **Input health → Preview report** lets you copy a summary or open a GitHub issue draft. Opening the draft sends the summary to GitHub in a browser URL. Posting it makes the details and your account name public.
+
+For automatic reports, use **Input health → Automatic GitHub reports → Set up**. This optional feature requires a signed-in GitHub CLI account and explicit confirmation. Repeated input or connection problems can trigger a public issue on [whimsyman/SDC](https://github.com/whimsyman/SDC/issues) at most once per 24 hours. Reports contain the app version, Windows build, operating mode and counters. They omit game names, log files, paths, device IDs and raw inputs. Turning sharing off leaves existing public issues in place.
+
 ## Mouse and haptics
 
-In **SDC → Mouse & haptics → Pointer**, start with **Balanced**. Choose **Steady** for small Windows targets or **Fast** for quick swipes. The chart replays a sample through the same filter as the controller. These settings apply to mouse bindings across profiles. Your game stick curves and deadzones stay separate.
+**Original Deck mouse** lets the Deck or Steam handle the Windows shell while a gamepad profile is selected. To use SDC's motion filtering everywhere, select the Desktop profile. R2 or a right pad click left-clicks. L2 or a left pad click right-clicks.
+
+In **SDC → Mouse & haptics → Pointer**, start with **Balanced**. Choose **Steady** for small Windows targets or **Fast** for quick swipes. The chart replays a sample through the same filter as the controller. Enable **Use separate pointer settings** to save a different speed, acceleration and gestures for one preset. Your game stick curves and deadzones stay separate.
 
 ![Pointer presets and jitter filter preview](docs/screens/pointer.png)
 
@@ -48,6 +72,8 @@ In **SDC → Mouse & haptics → Pointer**, start with **Balanced**. Choose **St
 - If the pointer moves twice, test with Steam and other desktop mappers closed. Give one app control of the cursor. The **Steam Input** profile leaves mapping and vibration to Steam.
 
 ### Test vibration
+
+Under **Feedback presets**, choose **Deck touch** for texture and scroll ticks, **Balanced** for extra local taps, or **Game only** for the game's own vibration. Changing presets preserves master strength and left/right balance.
 
 Open **Mouse & haptics → Haptics**. Choose your profile and check the master and side levels. Use **Test left**, **Test right**, then **Test both**. The meters show the commands SDC requests. They cannot measure the physical actuators.
 
@@ -66,7 +92,7 @@ Use **••• → Haptics** to adjust the active profile in 5% steps with left
 
 ## Vice City
 
-In **SDC → Profiles → Vice City**, choose a preset **before launching the game**. This selects the profile now and links the game's executable. If a link is already in use, SDC asks before moving it. Use **Profiles → Edit** for a renamed executable. Reopen games that only check for controllers at launch.
+In **SDC → Profiles → Game guides → Vice City**, choose a preset **before launching the game**. This selects the profile now and links the game's executable. If a link is already in use, SDC asks before moving it. Use **Profiles → Edit** for a renamed executable. Reopen games that only check for controllers at launch.
 
 | Edition and preset | Game settings and controls |
 | --- | --- |
@@ -148,20 +174,22 @@ The catalog covers Valve's APU / graphics, Wi-Fi, Bluetooth, microSD and two LCD
 
 Automatic desktop controls are on for the Windows shell, File Explorer, Start and Windows Settings. Select **Desktop** for continuous mouse and keyboard use in browsers and other apps. The two settings windows switch to navigation controls automatically when SDC owns the controller. The tester keeps the virtual pad neutral while focused. To use its buttons, hold Steam while moving the right pad and clicking R2. Touchscreen and external mouse input remain available.
 
-The **Steam Input** profile hands control back to Steam. The optional automatic handoff releases SDC output while Steam is running. Pause releases the physical controller and stops SDC's handling of •••. The keyboard shortcut works independently in Deck Manager. Another controller mapper or Steam can still receive physical input. Avoid simultaneous mappings.
+The **Steam Input** profile hands control back to Steam. **Prefer Steam** releases SDC output while Steam is running. Pause releases the physical controller and stops SDC's handling of •••. The keyboard shortcut works independently in Deck Manager. Another controller mapper or Steam can still receive physical input. Avoid simultaneous mappings.
 
 ### Profiles and game support
 
 - Press a control in the drawing or use **Button mapping** to remap buttons, rear grips, pad clicks, capacitive touches and shortcuts. Use **Rear view** for shoulders, triggers and grip buttons.
 - **Sticks & triggers** configures response curves, inner and outer limits, anti-deadzone, sensitivity, axis inversion and hair triggers. Calibrate on a steady surface in **Input tester**.
 - **Trackpads & gyro** configures touch, scroll, mouse, sticks, directional pad and motion aiming. PS4 and PS5 layouts split a single virtual touch surface across both pads. Set one pad to Off for full-width touch on the other. Native motion and remapped aiming can both affect games that support gyro.
-- **Profiles → Edit** links layouts to foreground executable names. A manual profile change temporarily overrides the current game link. Profile import creates a new copy and clears game links. Review keyboard bindings before using shared profiles.
+- **Profiles → Link game** links layouts to foreground executable names. A manual profile change temporarily overrides the current game link. Profile import creates a new copy and clears game links. Review keyboard bindings before using shared profiles.
 - **Xbox 360** provides XInput. **PS4** and **PS5** use compatible USB identities and reports for supporting games. Games may only accept Xbox input or show different button prompts. Game anti-cheat or Windows privilege boundaries can restrict virtual devices and [keyboard or pointer events](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput).
 - If a PS device changes the default audio endpoint, select the Deck speakers in Windows Sound settings. **Settings → Reconnect** in SDC releases output, rescans drivers and tries again.
 
 ## Overlay and cooling
 
-Use the D-pad or left stick to move up and down in quick settings. Left and right adjust a value, A activates a row, B closes. Tap the bars to set volume or brightness. The stats overlay is a separate click-through strip. Windows must expose the selected display, sound endpoint and power controls. Use **borderless fullscreen** or windowed mode. [Exclusive fullscreen](https://devblogs.microsoft.com/directx/demystifying-full-screen-optimizations/) can obscure desktop overlays. The apps do not hook or patch games.
+Press **•••** when SDC controls the Deck, or **Ctrl + Alt + D**. Navigate with the D-pad or left stick, adjust with left and right, select with A and close with B. The stats overlay is a separate click-through strip. Windows must expose the selected display, sound endpoint and power controls.
+
+**Deck Manager → Overlay** offers four modes. **Automatic** keeps the game active unless Windows reports exclusive fullscreen. **Stay in game** avoids requesting focus. **Focus panel** asks Windows to bring the panel forward and can minimize an exclusive game. **Xbox Game Bar** calls Microsoft's own overlay. Open Deck Manager's quick settings from the app when using that mode. Choose **borderless fullscreen** for reliable visibility. [Exclusive fullscreen](https://devblogs.microsoft.com/directx/demystifying-full-screen-optimizations/) can hide desktop overlays. Neither app injects code into games.
 
 Keep firmware fan control for normal use. Valve's Windows packages do not contain a dedicated manual fan-control utility. For optional custom modes, **Cooling → Get Fan Control** offers the [Steam Deck Tools 0.7.4 suite](https://github.com/ayufan/steam-deck-tools/releases/tag/0.7.4). This is a separate installer with its own dependencies. Leave its suite-wide startup disabled to avoid a second controller mapper. Run only Fan Control and set its own tray startup preference if desired. Deck Manager sends a request to that provider and waits for the mode to be reported back. It does not write embedded-controller registers. If the provider, driver, hardware or permissions are unavailable, keep firmware mode. Read the [fan warnings](https://github.com/ayufan/steam-deck-tools/blob/main/docs/fan-control.md) before changing modes. Custom cooling is experimental and may conflict with anti-cheat. Return to firmware mode and exit third-party hardware tools before protected games. Do not disable security features to make a provider run.
 

@@ -10,6 +10,11 @@ public sealed class Mapper
     private DeckButton _previous, _consumed;
     private static readonly PointerSettings Defaults = new();
     private readonly PointerMotion _pointer = new();
+    private readonly DirectionFilter _directions = new();
+    public DeckButton FilteredButtons { get; private set; }
+    public bool RejoinedDpad => _directions.Rejoined;
+    private DeckButton _arrow;
+    private DeckButton _digitalStick;
     private Vector2 _motion, _gyroMouse;
     private float _tap;
     private bool _chord, _wasSteaming, _precise;
@@ -22,7 +27,8 @@ public sealed class Mapper
         _gyroMouse = default;
         _precise = false;
         _dt = Math.Clamp(seconds, .0005f, .03f);
-        var active = Tuning.WithThresholds(state, p, _previous);
+        FilteredButtons = _directions.Step(state.Buttons, seconds, p.DpadReleaseMs, p.FourWayDpad);
+        var active = Tuning.WithThresholds(state with { Buttons = FilteredButtons }, p, _previous);
         bool steam = p.SteamShortcuts && state.Has(DeckButton.Steam);
         if (steam)
         {
@@ -91,8 +97,8 @@ public sealed class Mapper
             if ((active & button & ~_consumed) != 0) Press(binding, Down(active, button));
         }
 
-        Stick(state.LeftStick, p.LeftStick);
-        if (!steam) Stick(state.RightStick, p.RightStick);
+        Stick(state.LeftStick, p.LeftStick, p.FourWayDpad);
+        if (!steam) Stick(state.RightStick, p.RightStick, p.FourWayDpad);
         Pad(state.LeftPad, p, true, active);
         if (!steam && !_wasSteaming) Pad(state.RightPad, p, false, active);
         if (!steam && Tuning.GyroOn(p.Motion.Gate, active)) Gyro(state.Gyro, p.Motion);
@@ -162,20 +168,59 @@ public sealed class Mapper
         }
     }
 
-    private void Stick(Vector2 raw, StickSettings settings)
+    private void Stick(Vector2 raw, StickSettings settings, bool fourWay)
     {
         var direction = Tuning.Stick(raw, settings);
         switch (settings.Mode)
         {
             case StickMode.LeftStick: _frame.LeftStick += direction; break;
             case StickMode.RightStick: _frame.RightStick += direction; break;
-            case StickMode.DPad: Directions(direction); break;
+            case StickMode.DPad:
+                if ((FilteredButtons & DirectionFilter.Mask) != 0) { _digitalStick = 0; break; }
+                if (!fourWay) Directions(direction);
+                else
+                {
+                    _digitalStick = ArrowDirection(direction, _digitalStick);
+                    Cardinal(_digitalStick);
+                }
+                break;
             case StickMode.Wasd:
                 if (_frame.Driving) direction.Y = 0;
                 Directions(direction, ActionId.KeyW, ActionId.KeyA, ActionId.KeyS, ActionId.KeyD);
                 break;
-            case StickMode.Arrows: Directions(direction, ActionId.ArrowUp, ActionId.ArrowLeft, ActionId.ArrowDown, ActionId.ArrowRight); break;
+            case StickMode.Arrows:
+                if ((FilteredButtons & DirectionFilter.Mask) != 0) { _arrow = 0; break; }
+                _arrow = ArrowDirection(direction, _arrow);
+                if (_arrow != 0) Press(_arrow switch
+                {
+                    DeckButton.Left => ActionId.ArrowLeft, DeckButton.Right => ActionId.ArrowRight,
+                    DeckButton.Up => ActionId.ArrowUp, _ => ActionId.ArrowDown
+                }, false);
+                break;
         }
+    }
+
+    private void Cardinal(DeckButton direction)
+    {
+        if (direction == 0) return;
+        Press(direction switch
+        {
+            DeckButton.Left => ActionId.Left, DeckButton.Right => ActionId.Right,
+            DeckButton.Up => ActionId.Up, _ => ActionId.Down
+        }, false);
+    }
+
+    public static DeckButton ArrowDirection(Vector2 value, DeckButton last)
+    {
+        if (last == DeckButton.Up && value.Y > .34f && Math.Abs(value.X) < value.Y + .15f ||
+            last == DeckButton.Down && value.Y < -.34f && Math.Abs(value.X) < -value.Y + .15f ||
+            last == DeckButton.Right && value.X > .34f && Math.Abs(value.Y) < value.X + .15f ||
+            last == DeckButton.Left && value.X < -.34f && Math.Abs(value.Y) < -value.X + .15f)
+            return last;
+        if (value.LengthSquared() < .52f * .52f) return 0;
+        return Math.Abs(value.X) > Math.Abs(value.Y)
+            ? value.X > 0 ? DeckButton.Right : DeckButton.Left
+            : value.Y > 0 ? DeckButton.Up : DeckButton.Down;
     }
 
     private void Directions(Vector2 value, ActionId up = ActionId.Up, ActionId left = ActionId.Left,
@@ -200,7 +245,13 @@ public sealed class Mapper
         {
             case PadMode.LeftStick: _frame.LeftStick += position * gain; break;
             case PadMode.RightStick: _frame.RightStick += position * gain; break;
-            case PadMode.DPad: Directions(position * gain); break;
+            case PadMode.DPad:
+                if ((active & DirectionFilter.Mask) == 0)
+                {
+                    if (profile.FourWayDpad) Cardinal(ArrowDirection(position * gain, 0));
+                    else Directions(position * gain);
+                }
+                break;
             case PadMode.Touchpad:
                 float x = .5f + position.X / 2;
                 if (profile.EffectivePad(!left) == PadMode.Touchpad) x = x * .5f + (left ? 0 : .5f);

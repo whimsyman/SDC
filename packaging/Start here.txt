@@ -14,8 +14,8 @@ FIRST RUN
    OLED Bluetooth requires the BIOS included with SteamOS 3.6.9 or later.
    See Valve's guide before changing operating systems.
 
-3. Open Deck Manager > Gamepad drivers. Set up USB/IP for Xbox and PS2
-   through PS5. Keep its default folder for PS2 and PS3. Use signed drivers.
+3. Open SDC > Settings > Driver setup. Choose Install USB/IP if missing.
+   One included driver covers Xbox and PS2 through PS5. Keep its default folder.
    Leave test signing and Windows security settings unchanged.
 
 4. Open SDC and select Standard > Xbox for a first test. Open Input
@@ -29,7 +29,24 @@ FIRST RUN
    Steam Input in the individual game's controller properties for SDC.
    Some games support Xbox input only. Avoid running two Deck mappers.
 
+GAME PRESETS AND INPUT HEALTH
+
+Use Profiles > New preset > Create & link for any game. Choose the game's
+executable or select a running app. Use Manage links to change it later.
+For Black Ops II, choose Profiles > Game guides > Black Ops II > Choose route.
+Use Xbox requires disabling Steam Input for each of the three game modes.
+Use Steam releases SDC output, so enable Steam Input for those modes.
+
+Input health shows physical and virtual presses. Automatic lets Steam handle
+its menus and recognized Steam games, unless you linked an SDC preset.
+Tune buttons adjusts filtering. Public GitHub reports start off. Preview
+the summary before sharing. Automatic posting requires GitHub CLI and consent.
+
 MOUSE AND HAPTICS
+
+Original Deck mouse leaves the Windows shell to the Deck or Steam. Select
+Desktop for SDC pointer controls everywhere. Feedback presets include Deck
+touch, Balanced and Game only.
 
 Open SDC > Mouse & haptics > Pointer. Try Balanced or Steady. To tune your
 own Deck, choose Measure jitter, rest a thumb lightly on the right pad and
@@ -50,7 +67,7 @@ DualShock 3 or an adapter that supports Windows force feedback.
 
 VICE CITY
 
-Open SDC > Profiles > Vice City before starting the game.
+Open SDC > Profiles > Game guides > Vice City before starting the game.
 
 Original PC game     Choose PS2 or PS3 and set the game to Joypad.
                      Both are SDC DirectInput gamepads. Check the bindings
@@ -88,8 +105,9 @@ Three-dot button               Deck Manager quick settings
 Ctrl + Alt + D                 Keyboard shortcut for quick settings
 
 In the overlay use up/down to select, left/right to change, A to activate,
-and B to close. Use borderless fullscreen or windowed mode. True exclusive
-fullscreen can hide desktop overlays.
+and B to close. Deck Manager > Overlay offers Automatic, Stay in game,
+Focus panel and a separate Xbox Game Bar shortcut. Exclusive fullscreen
+can hide the panel or minimize the game. Prefer borderless fullscreen.
 
 Cooling defaults to the Deck firmware. Custom modes need the separate
 Steam Deck Tools Fan Control app. It is experimental and may conflict with

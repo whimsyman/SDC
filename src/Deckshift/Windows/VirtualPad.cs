@@ -104,6 +104,7 @@ internal sealed class ViiperPad : IVirtualPad
 
     public void Submit(in MappedFrame frame, float seconds)
     {
+        _connection?.Check();
         byte ok = _mode switch
         {
             OutputKind.Xbox360 => SetXbox360DeviceState(_pad, XboxReport.From(frame)),

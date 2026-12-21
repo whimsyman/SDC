@@ -75,7 +75,7 @@ try {
     foreach ($base in @($Stage,$Source)) {
         $screens = Join-Path $base 'docs/screens'
         $null = New-Item -ItemType Directory -Force -Path $screens
-        Copy-Item -LiteralPath 'docs/screens/sdc.png','docs/screens/deck-manager.png','docs/screens/quick-settings.png','docs/screens/vice-city.png','docs/screens/pointer.png','docs/screens/haptics.png' -Destination $screens
+        Copy-Item -LiteralPath 'docs/screens/sdc.png','docs/screens/deck-manager.png','docs/screens/quick-settings.png','docs/screens/vice-city.png','docs/screens/pointer.png','docs/screens/haptics.png','docs/screens/input-health.png','docs/screens/new-preset.png' -Destination $screens
     }
     Test-StandaloneApps $Stage
     & $Compiler "/DStage=$Stage" "/DRelease=$Version" /Q (Join-Path $PSScriptRoot 'Deckshift.iss')

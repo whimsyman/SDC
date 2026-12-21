@@ -75,21 +75,21 @@ internal sealed class NavigationRepeat
     private long _next;
     public void Update(ref MappedFrame frame, long now)
     {
-        int key = 0;
+        int key = _key != 0 && frame.Keys.Has(_key) ? _key : 0;
         for (int direction = 0x25; direction <= 0x28; direction++)
         {
             if (!frame.Keys.Has(direction)) continue;
             if (key == 0) key = direction;
-            else frame.Keys.Remove(direction);
+            else if (key != direction) frame.Keys.Remove(direction);
         }
         if (key == 0 || key != _key)
         {
-            _key = key; _next = now + 380;
+            _key = key; _next = now + 520;
         }
         else if (now >= _next)
         {
             frame.Keys.Remove(key);
-            _next = now + 86;
+            _next = now + 140;
         }
     }
 }
@@ -99,15 +99,18 @@ internal sealed class PanelNavigator
     private readonly Func<Signal,bool> _send;
     public PanelNavigator(Func<Signal,bool>? send = null) => _send = send ?? Suite.Send;
     private DeckButton _previous;
+    private DeckButton _arrow;
+    private readonly DirectionFilter _dpad = new();
+    private long _last;
     private long _repeat;
     public void Update(in DeckState state, long now)
     {
-        var mask = state.Buttons;
-        if (state.LeftStick.Y > .55f) mask |= DeckButton.Up;
-        if (state.LeftStick.Y < -.55f) mask |= DeckButton.Down;
-        if (state.LeftStick.X > .55f) mask |= DeckButton.Right;
-        if (state.LeftStick.X < -.55f) mask |= DeckButton.Left;
-        var direction = mask & (DeckButton.Up | DeckButton.Down | DeckButton.Left | DeckButton.Right);
+        var mask = _dpad.Step(state.Buttons, (now - _last) / 1000f, 20, true);
+        _last = now;
+        var direction = mask & DirectionFilter.Mask;
+        _arrow = direction == 0 ? Mapper.ArrowDirection(state.LeftStick, _arrow) : 0;
+        mask |= _arrow;
+        direction |= _arrow;
         var rising = mask & ~_previous;
         if ((rising & DeckButton.B) != 0) _send(Signal.PanelBack);
         else if ((rising & DeckButton.A) != 0) _send(Signal.PanelAccept);
@@ -116,7 +119,7 @@ internal sealed class PanelNavigator
             _send((direction & DeckButton.Up) != 0 ? Signal.PanelUp :
                 (direction & DeckButton.Down) != 0 ? Signal.PanelDown :
                 (direction & DeckButton.Left) != 0 ? Signal.PanelLeft : Signal.PanelRight);
-            _repeat = now + ((rising & direction) != 0 ? 350 : 95);
+            _repeat = now + ((rising & direction) != 0 ? 520 : 140);
         }
         _previous = mask;
     }

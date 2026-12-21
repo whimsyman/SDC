@@ -9,6 +9,8 @@ internal sealed partial class ControllerWindow : Shell
     private readonly AppSettings _config;
     private readonly string _settingsPath;
     private readonly ControllerHost? _host;
+    private readonly IssueReports? _reports;
+    private long _nextReportCheck;
     private readonly DispatcherTimer _ui = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly DispatcherTimer _environment = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(320) };
@@ -20,6 +22,7 @@ internal sealed partial class ControllerWindow : Shell
     private string? _currentExe;
     private string? _skipExe;
     private bool _steam, _manager, _shell, _handoff, _dirty, _stopped;
+    private bool _steamMenu, _steamGame;
     private long _lastPublish;
     private long _nextHardwareCheck;
     private Action<LiveState>? _render;
@@ -51,6 +54,7 @@ internal sealed partial class ControllerWindow : Shell
         AddNav("feel", "Mouse & haptics", "vibe");
         AddNav("profiles", "Profiles", "profiles");
         AddNav("test", "Input tester", "pulse");
+        AddNav("health", "Input health", "target");
         AddNav("settings", "Settings", "settings", true);
         AddNav("other", "Deck Manager", "sliders", true, () => Try(() => Suite.Request(Signal.ShowManager)));
         if (!_preview)
@@ -58,6 +62,7 @@ internal sealed partial class ControllerWindow : Shell
             PollEnvironment();
             var window = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
             _host = new ControllerHost(PlanForWindow(), () => ExternalTransport.Open(_snapshot.Source, window));
+            _reports = IssueReports.Load();
             _host.Requested += command => Dispatcher.InvokeAsync(() => Handle(command));
             _ui.Tick += (_, _) => RenderLive(_host.Live);
             _save.Tick += (_, _) => SaveNow();
@@ -80,7 +85,7 @@ internal sealed partial class ControllerWindow : Shell
         var body = page switch
         {
             "home" => Home(), "mapping" => Mapping(), "sticks" => Sticks(), "pads" => Pads(),
-            "profiles" => Profiles(), "test" => Tester(), "settings" => Settings(), "feel" => Feel(),
+            "profiles" => Profiles(), "test" => Tester(), "settings" => Settings(), "feel" => Feel(), "health" => HealthPage(),
             _ => throw new ArgumentOutOfRangeException(nameof(page))
         };
         _status?.Invoke();
@@ -101,11 +106,18 @@ internal sealed partial class ControllerWindow : Shell
     {
         long now = Environment.TickCount64;
         var oldProfile = Effective.Id;
-        var active = Suite.Foreground();
-        _manager = string.Equals(active, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
-        _shell = IsWindowsShell(active);
-        if (active != null && !_manager && !IsActive && active != "SDC.exe" && active != "osk.exe" && active != "ShellExperienceHost.exe")
+        var active = Suite.Foreground(out bool inSteamLibrary);
+        // A null foreground during an exclusive fullscreen transition must not
+        // briefly reconnect SDC's controller in a Steam-owned game.
+        if (active != null)
         {
+            _manager = string.Equals(active, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
+            _shell = IsWindowsShell(active);
+        }
+        if (active != null && !_manager && !IsActive && active != "SDC.exe" && active != "osk.exe")
+        {
+            _steamMenu = InputRouting.SteamInterface(active);
+            _steamGame = inSteamLibrary || InputRouting.BlackOpsII(active);
             if (active != _currentExe) _skipExe = null;
             _currentExe = active;
         }
@@ -125,13 +137,19 @@ internal sealed partial class ControllerWindow : Shell
         update |= handoff != _handoff;
         _handoff = handoff;
         ApplyPlan();
+        if (_host != null && _reports?.Consent.Enabled == true && !_config.Paused && now >= _nextReportCheck)
+        {
+            _nextReportCheck = now + 30000;
+            _ = _reports.Check(_host.Health, DateTimeOffset.UtcNow);
+        }
         if (Page.Length != 0 && !DialogOpen && (Effective.Id != oldProfile || update && Page is "home" or "settings" or "test"))
             RefreshPage();
         if (!update && now - _lastPublish < 600) return;
         _lastPublish = now;
         _status?.Invoke();
         PublishProfile();
-        StatusText?.Invoke("SDC · " + (_config.Paused ? "Paused" : _handoff ? "Steam Input" :
+        StatusText?.Invoke("SDC · " + (_config.Paused ? "Paused" : _applied?.Route.Steam() == true ? "Steam Input" :
+            _applied?.Route == InputRoute.NativeDesktop ? "Original desktop controls" :
             _host?.Live.Connecting == true ? "Connecting " + Labels.Describe(Effective.Output) :
             _host?.Live.Connected == true ? Effective.Name + " · " + Labels.Describe(Effective.Output) : "Waiting for " + _config.Source.Name));
     }
@@ -141,12 +159,13 @@ internal sealed partial class ControllerWindow : Shell
         or "searchapp.exe" or "systemsettings.exe" or "taskmgr.exe" or "control.exe" or "textinputhost.exe"
         or "widgets.exe";
 
-    private void PublishProfile() => ProfileText?.Invoke(_config.Paused ? "Paused" : _handoff ? "Steam Input" : Effective.Name,
-        _config.Paused || _handoff || Effective.Output == OutputKind.SteamInput ? null : Effective.Rumble);
+    private void PublishProfile() => ProfileText?.Invoke(_config.Paused ? "Paused" :
+        _applied?.Route.Steam() == true ? "Steam Input" : Effective.Name,
+        _config.Paused || _applied?.Route.Steam() == true ? null : Effective.Rumble);
 
     public void AdjustHaptics(int delta)
     {
-        if (_config.Paused || _handoff || Effective.Output == OutputKind.SteamInput) return;
+        if (_config.Paused || _applied?.Route.Steam() == true || Effective.Output == OutputKind.SteamInput) return;
         Effective.Rumble = Math.Clamp(Effective.Rumble + delta, 0, 100);
         Changed(Page is "feel" or "settings");
         PublishProfile();
@@ -156,11 +175,19 @@ internal sealed partial class ControllerWindow : Shell
     private Plan PlanForWindow()
     {
         var effective = _snapshot.ForGame(_skipExe == _currentExe ? null : _currentExe);
-        var focus = IsActive && IsVisible && WindowState != WindowState.Minimized
+        bool local = IsActive && IsVisible && WindowState != WindowState.Minimized;
+        bool linked = _snapshot.LinkGames && _currentExe != null && _skipExe != _currentExe &&
+            effective.Games.Contains(_currentExe, StringComparer.OrdinalIgnoreCase);
+        var route = InputRouting.Choose(_snapshot, effective, _steam, _shell, _steamMenu, _steamGame, linked, local || _manager);
+        var focus = local
             ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
+            : route == InputRoute.NativeDesktop ? FocusMode.OriginalDesktop
             : _manager || (_shell && _snapshot.DesktopOnShell && (effective.Virtual || effective.ViceKeys)) ? FocusMode.Settings : FocusMode.Game;
+        bool localOnly = (local || _manager) && InputRouting.Choose(_snapshot, effective, _steam, _shell,
+            _steamMenu, _steamGame, linked, false).Steam();
         return new Plan(effective, _snapshot.Source.External ? _snapshot.ExternalZero : _snapshot.Zero, _drivers,
-            _snapshot.Paused, _handoff, focus, _snapshot.Pointer);
+            _snapshot.Paused, route.Steam(), focus, effective.PointerOverride ?? _snapshot.Pointer, route,
+            _steam && (_steamGame || _steamMenu), localOnly);
     }
 
     private void ApplyPlan()
@@ -201,7 +228,7 @@ internal sealed partial class ControllerWindow : Shell
     {
         if (_stopped) return;
         _stopped = true;
-        _ui.Stop(); _environment.Stop(); SaveNow(); _host?.Dispose();
+        _ui.Stop(); _environment.Stop(); _accountCheck?.Cancel(); _reports?.Dispose(); SaveNow(); _host?.Dispose();
     }
 
     private void Select(Profile profile)

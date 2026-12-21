@@ -2,6 +2,8 @@ using System.Windows.Threading;
 
 namespace DeckManager;
 
+internal enum OverlayMode { Automatic, StayInGame, FocusPanel, XboxGameBar }
+
 internal sealed class ManagerSettings
 {
     public bool CloseToTray { get; set; } = true;
@@ -10,6 +12,8 @@ internal sealed class ManagerSettings
     public int Opacity { get; set; } = 98;
     public int Step { get; set; } = 5;
     public int HudCorner { get; set; }
+    public OverlayMode OverlayMode { get; set; }
+    public bool FollowDisplay { get; set; } = true;
     public DeckModel PreferredModel { get; set; } = DeckModel.Lcd;
     public void Validate()
     {
@@ -17,6 +21,7 @@ internal sealed class ManagerSettings
         Opacity = Math.Clamp(Opacity, 70, 100);
         Step = Math.Clamp(Step, 1, 10);
         HudCorner = Math.Clamp(HudCorner, 0, 3);
+        if (!Enum.IsDefined(OverlayMode)) OverlayMode = OverlayMode.Automatic;
         if (PreferredModel is not (DeckModel.Lcd or DeckModel.Oled)) PreferredModel = DeckModel.Lcd;
     }
 }

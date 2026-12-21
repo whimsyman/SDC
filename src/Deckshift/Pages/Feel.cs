@@ -29,7 +29,7 @@ internal sealed partial class ControllerWindow
 
     private FrameworkElement PointerPage()
     {
-        var mouse = _config.Pointer;
+        var mouse = Profile.PointerOverride ?? _config.Pointer;
         var preview = new PointerPreview(mouse) { Height = 106, IsHitTestVisible = false }.Named("Example of filtered mouse travel");
         var status = Text("", 13, Mid);
         var names = new[] { (PointerPreset.Steady, "Steady"), (PointerPreset.Balanced, "Balanced"), (PointerPreset.Fast, "Fast") };
@@ -40,7 +40,8 @@ internal sealed partial class ControllerWindow
             {
                 var v = PointerSettings.Preset(id);
                 if (mouse.PadSpeed == v.PadSpeed && mouse.StickSpeed == v.StickSpeed && mouse.ScrollSpeed == v.ScrollSpeed &&
-                    mouse.StickCenter == v.StickCenter && mouse.Stability == v.Stability && mouse.Smoothing == v.Smoothing)
+                    mouse.StickCenter == v.StickCenter && mouse.Stability == v.Stability && mouse.Smoothing == v.Smoothing &&
+                    mouse.Acceleration == v.Acceleration)
                     return (int)id;
             }
             return -1;
@@ -56,6 +57,7 @@ internal sealed partial class ControllerWindow
                 var v = PointerSettings.Preset(preset);
                 mouse.PadSpeed = v.PadSpeed; mouse.StickSpeed = v.StickSpeed; mouse.ScrollSpeed = v.ScrollSpeed;
                 mouse.StickCenter = v.StickCenter; mouse.Stability = v.Stability; mouse.Smoothing = v.Smoothing;
+                mouse.Acceleration = v.Acceleration;
                 Changed(true);
             }, 37);
         }
@@ -67,8 +69,8 @@ internal sealed partial class ControllerWindow
         var chart = Stack(preview, Sides(Text("Sample motion", 12, Low),
             Row(Legend("Raw", PointerPreview.RawInk), Legend("Filtered", Accent).MarginOf(13))).MarginOf(1, 7, 1));
         chart.VerticalAlignment = VerticalAlignment.Center;
-        var intro = Stack(Section("Windows pointer", "target", Badge("All profiles", "Mint", false)),
-            Note("Choose a starting point or tune the sliders below. Your changes apply immediately.").MarginOf(0, 8, 0, 14),
+        var intro = Stack(Section("SDC pointer", "target", Badge(Profile.PointerOverride == null ? "Shared" : "This preset", "Mint", false)),
+            Note("Choose how the pointer feels in SDC, the Desktop profile and Steam button shortcuts.").MarginOf(0, 8, 0, 14),
             presets, status.MarginOf(0, 9));
         intro.VerticalAlignment = VerticalAlignment.Center;
         var speed = Card(Stack(Section("Speed", "speed"), Divider(),
@@ -97,10 +99,21 @@ internal sealed partial class ControllerWindow
             status.Text = _handoff || Profile.Output == OutputKind.SteamInput ? "Steam Input owns the controls" :
                 _config.Paused ? "SDC is paused" : !live.Connected ? "Waiting for " + _config.Source.Name :
                 (input.Pointer switch { PointerSource.LeftPad => "Left pad", PointerSource.RightPad => "Right pad",
-                    PointerSource.Stick => "Mouse stick", PointerSource.Gyro => "Gyro", _ => "Pointer at rest" })
+                    PointerSource.Stick => "Mouse stick", PointerSource.Gyro => "Gyro", PointerSource.Glide => "Gliding", _ => "Pointer at rest" })
                 + (input.Precision ? "   ·   Precision" : "") + (live.Rate > 0 ? "   ·   " + live.Rate + " Hz" : "");
         };
-        return Stack(Card(Columns(intro, chart, 28, 1.2)), Columns(speed, filters).MarginOf(0, 15),
+        var response = Card(Stack(Section("Desktop response", "speed", ProfilePicker(195)), Divider(),
+            Option("Use separate pointer settings", "Save speed, acceleration and gestures with this preset. Turning off returns to the shared settings.",
+                Profile.PointerOverride != null, on => { Profile.PointerOverride = on ? SettingsFile.Clone(_config.Pointer) : null; Changed(true); }),
+            Divider(12), Option("Original Deck mouse", "Let the Deck or Steam handle the Windows desktop when a gamepad profile is selected. Applies across presets.",
+                _config.NativeDesktop, on => { _config.NativeDesktop = on; Changed(); }), Divider(12),
+            Columns(SliderFor("Acceleration", mouse.Acceleration, 0, 85, v => mouse.Acceleration = v),
+                SliderFor("Trackball glide", mouse.Inertia, 0, 100, v => mouse.Inertia = v), 27),
+            Columns(Note("Higher values slow small motions while keeping fast swipes. Set to zero for linear movement."),
+                Note("Carry a right-pad flick past lift-off. Touch or click to stop. Zero stops on lift."), 27),
+            Divider(12), Option("Consistent pixel speed", "Apply SDC’s curve once on the desktop. Games using mouse aiming keep relative input.",
+                mouse.PixelPointer, on => { mouse.PixelPointer = on; Changed(); })), 18);
+        return Stack(Card(Columns(intro, chart, 28, 1.2)), response.MarginOf(0, 15), Columns(speed, filters).MarginOf(0, 15),
             Columns(precision, guard).MarginOf(0, 15),
             Card(Stack(Section("Windows gestures", "buttons"), Divider(),
                 Option("Tap to click", "On the desktop, tap the right pad for left click or the left pad for right click. Press to drag.",
@@ -110,7 +123,12 @@ internal sealed partial class ControllerWindow
             Card(Setting("Still seeing two inputs?", "Use one desktop layout at a time. If Steam also controls the cursor, check your Steam Input settings.",
                 Btn("Steam help", SteamHelp, "info"))).MarginOf(0, 15),
             Sides(Note("R2 or right pad for left click   ·   L2 or left pad for right click   ·   Left pad to scroll"),
-                SmallLink("Reset pointer", () => { _config.Pointer = new(); Changed(true); })).MarginOf(2, 14, 2, 4));
+                SmallLink("Reset pointer", () =>
+                {
+                    if (Profile.PointerOverride == null) _config.Pointer = new();
+                    else Profile.PointerOverride = new();
+                    Changed(true);
+                })).MarginOf(2, 14, 2, 4));
     }
 
     private FrameworkElement HapticsPage()
@@ -166,7 +184,7 @@ internal sealed partial class ControllerWindow
         };
         var monitor = Card(Stack(Section("Haptic output", "vibe", Row(device, label.MarginOf(14))),
             Columns(Side("Left", HapticSide.Left, left, amountL), Side("Right", HapticSide.Right, right, amountR), 12).MarginOf(0, 13),
-            Sides(game, SmallLink("Test both", TestVibration)).MarginOf(0, 10)), 18);
+            Sides(game, Row(SmallLink("Feedback presets", HapticPresets), SmallLink("Test both", TestVibration).MarginOf(10))).MarginOf(0, 10)), 18);
         var levels = Card(Stack(Section("Strength", "sliders", ProfilePicker(159)), Divider(),
             Range("Master", profile.Rumble, 0, 100, v => { profile.Rumble = v; Changed(); }),
             Columns(Range("Left", h.Left, 0, 100, v => { h.Left = v; Changed(); }),
@@ -203,5 +221,27 @@ internal sealed partial class ControllerWindow
             Sides(Note("Levels reflect commands sent to the controller. Physical motor strength varies."),
                 SmallLink("Reset haptics", () => { profile.Rumble = 80; profile.TapFeedback = true; profile.Haptics = new(); Changed(true); }))
                 .MarginOf(2, 14, 2, 4));
+    }
+
+    internal void HapticPresets()
+    {
+        var p = Profile;
+        void Apply(HapticPreset preset)
+        {
+            p.Haptics.Apply(preset);
+            p.TapFeedback = preset != HapticPreset.GameOnly;
+            Dismiss();
+            Changed(true);
+            Toast("Feedback updated for " + p.Name + ".");
+        }
+        Sheet("Feedback presets", Stack(Head(p.Name, 17),
+            Note("Master strength, game level, left and right balance and hardware compatibility settings stay the same.").MarginOf(0, 6),
+            Divider(14),
+            Setting("Deck touch", "Soft texture, scroll ticks and pad clicks. Buttons stay quiet. Game vibration keeps its original dynamics.",
+                Btn("Deck touch", () => Apply(HapticPreset.DeckTouch), "pads")),
+            Divider(14), Setting("Balanced", "Add button taps when games are quiet, trigger clicks and stronger soft effects.",
+                Btn("Balanced", () => Apply(HapticPreset.Balanced), "vibe")),
+            Divider(14), Setting("Game only", "Play vibration requested by the game. Disable local clicks, ticks and taps.",
+                Btn("Game only", () => Apply(HapticPreset.GameOnly), "game"))), 542);
     }
 }

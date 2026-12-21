@@ -27,6 +27,29 @@ internal sealed class DesktopOutput
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint total, Input[] events, int size);
     [DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint mapType);
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+    // Move to pixel centers on the full virtual desktop, including monitors
+    // left of the primary. Windows mouse acceleration affects relative moves.
+    internal static int Pixel(int current, int delta, int origin, int extent) =>
+        (int)(((Math.Clamp((long)current + delta - origin, 0, extent - 1) * 2 + 1) * 32768) / extent);
+
+    private void Move(int dx, int dy, bool pixels)
+    {
+        if (pixels && GetCursorPos(out var point))
+        {
+            int width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+            if (width > 0 && height > 0)
+            {
+                Mouse(0xC001, Pixel(point.X, dx, GetSystemMetrics(76), width),
+                    Pixel(point.Y, dy, GetSystemMetrics(77), height));
+                return;
+            }
+        }
+        Mouse(1, dx, dy);
+    }
 
     private void Mouse(uint flags, int x = 0, int y = 0, int data = 0)
     {
@@ -61,7 +84,7 @@ internal sealed class DesktopOutput
             for (int i = 1; i < 192; i++)
                 if (i is < 0x10 or > 0x12 && !_sent.Has(i) && frame.Keys.Has(i)) Key(i, true);
         }
-        if (frame.MouseX != 0 || frame.MouseY != 0) Mouse(1, frame.MouseX, frame.MouseY);
+        if (frame.MouseX != 0 || frame.MouseY != 0) Move(frame.MouseX, frame.MouseY, frame.PixelPointer);
         if (frame.Wheel != 0) Mouse(0x800, data: frame.Wheel * 120);
         if ((frame.Commands & Command.GameBar) != 0) Shortcut(0x5B, 0x47, frame.Keys);
         if ((frame.Commands & Command.Screenshot) != 0) Shortcut(0x5B, 0x2C, frame.Keys);

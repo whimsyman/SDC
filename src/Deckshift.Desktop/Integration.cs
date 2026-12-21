@@ -10,7 +10,7 @@ public enum Signal
 {
     ShowController, ShowManager, TogglePanel, OpenDrivers, NextProfile, TogglePause,
     PanelUp, PanelDown, PanelLeft, PanelRight, PanelAccept, PanelBack, ControllerSetup, PreviousProfile,
-    QuitController, QuitManager, EditOverlay, OpenHaptics, HapticsDown, HapticsUp
+    QuitController, QuitManager, EditOverlay, OpenHaptics, HapticsDown, HapticsUp, OpenHealth, OpenProfiles
 }
 
 public static class Suite
@@ -55,7 +55,7 @@ public static class Suite
         if (Send(signal)) return;
         if (signal is Signal.QuitController or Signal.QuitManager) return;
         var app = signal is Signal.ShowController or Signal.ControllerSetup or Signal.NextProfile or Signal.PreviousProfile or Signal.TogglePause or Signal.EditOverlay
-            or Signal.OpenHaptics or Signal.HapticsDown or Signal.HapticsUp
+            or Signal.OpenHaptics or Signal.HapticsDown or Signal.HapticsUp or Signal.OpenHealth or Signal.OpenProfiles
             ? Controller : Manager;
         if (!File.Exists(Executable(app)))
             throw new FileNotFoundException($"Keep both apps together. {app}.exe is missing.");
@@ -84,17 +84,29 @@ public static class Suite
 
     private static uint _cachedId;
     private static string? _cachedName;
+    private static bool _cachedLibrary;
     private static long _checkedAt;
-    public static string? Foreground()
+    public static string? Foreground(out bool inSteamLibrary)
     {
+        inSteamLibrary = false;
         uint thread = GetWindowThreadProcessId(GetForegroundWindow(), out uint id);
         if (thread == 0 || id == 0) return null;
         long time = Environment.TickCount64;
-        if (_cachedId == id && time - _checkedAt < 4000) return _cachedName;
+        if (_cachedId == id && time - _checkedAt < 4000)
+        {
+            inSteamLibrary = _cachedLibrary;
+            return _cachedName;
+        }
         try
         {
             using var process = Process.GetProcessById((int)id);
             _cachedName = process.ProcessName + ".exe";
+            // Retain only the classification. Never persist image paths or send them in reports.
+            using var handle = OpenProcess(0x1000, false, id); // PROCESS_QUERY_LIMITED_INFORMATION
+            var path = new char[1024];
+            int size = path.Length;
+            _cachedLibrary = inSteamLibrary = !handle.IsInvalid && QueryFullProcessImageNameW(handle, 0, path, ref size)
+                && InputRouting.SteamLibrary(path.AsSpan(0, size));
             _cachedId = id;
             _checkedAt = time;
             return _cachedName;
@@ -104,6 +116,11 @@ public static class Suite
 
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint h, out uint processId);
+    [DllImport("kernel32.dll")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(
+        uint access, bool inheritHandle, uint id);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool QueryFullProcessImageNameW(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,
+        int flags, [Out] char[] buffer, ref int size);
 }
 
 // Signals are scoped to the current Windows user and login session. There is no arbitrary command channel.

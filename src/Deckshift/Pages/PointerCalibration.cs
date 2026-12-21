@@ -19,8 +19,9 @@ internal sealed partial class ControllerWindow
         {
             if (result is PointerMeasurement m)
             {
-                _config.Pointer.Stability = m.Stability;
-                _config.Pointer.StickCenter = m.StickCenter;
+                var mouse = Profile.PointerOverride ?? _config.Pointer;
+                mouse.Stability = m.Stability;
+                mouse.StickCenter = m.StickCenter;
                 Changed(true);
                 Toast("Pointer settings saved. Game stick deadzones are unchanged.");
                 return;

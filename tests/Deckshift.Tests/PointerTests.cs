@@ -26,7 +26,7 @@ public sealed class PointerTests
             Assert.InRange(frame.MouseX, 0, 1);
             distance += frame.MouseX;
         }
-        Assert.InRange(distance, 62, 66);
+        Assert.InRange(distance, 25, 29);
         Assert.Equal(0, At(0, 0, 0).MouseX);
         Assert.Equal(0, At(-.99f).MouseX);
     }
@@ -141,14 +141,16 @@ public sealed class PointerTests
     [Fact]
     public void TimingIsStableAcrossCommonReportRates()
     {
-        int Distance(int hz)
+        int Distance(int hz, int acceleration = 58)
         {
             var mapper = new Mapper();
+            var settings = new PointerSettings { Acceleration = acceleration };
             return Enumerable.Range(0, hz).Sum(i => mapper.Map(new DeckState
-                { Buttons = Touch, RightPad = new(i / (float)hz, 0) }, _p, 1f / hz).MouseX);
+                { Buttons = Touch, RightPad = new(i / (float)hz, 0) }, _p, 1f / hz, settings).MouseX);
         }
         int normal = Distance(250);
-        Assert.InRange(normal, 655, 669);
+        Assert.InRange(Distance(250, 0), 655, 669);
+        Assert.InRange(normal, 275, 285);
         Assert.InRange(Distance(125), normal - 5, normal + 5);
         Assert.InRange(Distance(500), normal - 5, normal + 5);
     }
