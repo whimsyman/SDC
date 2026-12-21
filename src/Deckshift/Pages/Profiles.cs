@@ -153,6 +153,8 @@ internal sealed partial class ControllerWindow
                 Switch("Profile notifications", _config.NotifyChanges, on => { _config.NotifyChanges = on; Changed(); })))),
             Card(vibration).MarginOf(0, 16),
             Card(Stack(Head("Compatibility"), Divider(14),
+                Setting("Prevent double Xbox input", "Release the built-in Deck to Steam in Steam menus and detected Steam games. Explicit game links take priority. Turn this off to keep SDC Xbox and disable Steam Input in the game’s properties.",
+                    Switch("Prevent double Xbox input", _config.SteamGames, on => { _config.SteamGames = on; _config.SteamMenus = on; Changed(); })), Divider(),
                 Setting("Hand off when Steam is running", "Disconnect SDC’s virtual controller whenever the Steam client is open.",
                     Switch("Hand off to Steam", _config.YieldToSteam, on => { _config.YieldToSteam = on; Changed(); })),
                 Divider(), Setting("Steam game detection", "Resolve duplicate input and check Windows recognition.", Btn("Steam help", SteamHelp, "info")),

@@ -92,7 +92,9 @@ internal sealed partial class ControllerWindow
                 Effective.ViceKeys ? "Y switches between walking and driving. Use R5 to correct the layout after a cutscene."
                 : "Select Joypad in classic games. You can also use the Vice City PC keys profile.", "game", "Vice City", ViceCityDialog);
         else if (_steam && Effective.Virtual)
-            (title, detail, icon, button, action) = ("Steam is running", "If you get double inputs, use the Steam Input profile or disable Steam Input for that game.", "game", "Steam help", SteamHelp);
+            (title, detail, icon, button, action) = ("Steam is running", _config.SteamGames && Effective.Output == OutputKind.Xbox360 ?
+                "Double input protection is on. Steam takes over detected Steam games unless a preset is linked." :
+                "When using SDC Xbox, disable Steam Input for that game.", "game", "Settings", () => Navigate("settings"));
         else
             (title, detail, icon, button, action) = (Effective.Name + "  ·  " + Labels.Describe(Effective.Output), "Select a control on the Deck to change its binding. Test your setup before launching a game.", "pulse", "Test inputs", () => Navigate("test"));
         var box = Card(Setting(title, detail, Btn(button, action, primary: primary), icon), 18);

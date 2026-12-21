@@ -20,6 +20,7 @@ internal sealed partial class ControllerWindow : Shell
     private string? _currentExe;
     private string? _skipExe;
     private bool _steam, _manager, _shell, _handoff, _dirty, _stopped;
+    private bool _steamTitle, _steamMenu;
     private long _lastPublish;
     private long _nextHardwareCheck;
     private Action<LiveState>? _render;
@@ -101,11 +102,13 @@ internal sealed partial class ControllerWindow : Shell
     {
         long now = Environment.TickCount64;
         var oldProfile = Effective.Id;
-        var active = Suite.Foreground();
+        var active = Suite.Foreground(out bool steamLibrary);
         _manager = string.Equals(active, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
         _shell = IsWindowsShell(active);
         if (active != null && !_manager && !IsActive && active != "SDC.exe" && active != "osk.exe" && active != "ShellExperienceHost.exe")
         {
+            _steamTitle = steamLibrary || InputRouting.BlackOpsII(active);
+            _steamMenu = InputRouting.SteamInterface(active);
             if (active != _currentExe) _skipExe = null;
             _currentExe = active;
         }
@@ -159,8 +162,13 @@ internal sealed partial class ControllerWindow : Shell
         var focus = IsActive && IsVisible && WindowState != WindowState.Minimized
             ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
             : _manager || (_shell && _snapshot.DesktopOnShell && (effective.Virtual || effective.ViceKeys)) ? FocusMode.Settings : FocusMode.Game;
+        bool linked = _snapshot.LinkGames && _skipExe != _currentExe && _currentExe != null &&
+            effective.Games.Contains(_currentExe, StringComparer.OrdinalIgnoreCase);
+        bool auto = effective.Output == OutputKind.Xbox360 && _snapshot.SteamGames &&
+            InputRouting.Choose(_snapshot, effective, _steam, false, _steamMenu, _steamTitle, linked,
+                focus != FocusMode.Game).Steam();
         return new Plan(effective, _snapshot.Source.External ? _snapshot.ExternalZero : _snapshot.Zero, _drivers,
-            _snapshot.Paused, _handoff, focus, _snapshot.Pointer);
+            _snapshot.Paused, _handoff || auto, focus, _snapshot.Pointer);
     }
 
     private void ApplyPlan()

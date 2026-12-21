@@ -149,6 +149,8 @@ internal sealed class ControllerHost : IDisposable
         bool claimed = false;
         Plan? previous = null;
         var mapper = new Mapper();
+        var digital = new ButtonFilter();
+        var directions = new DirectionFilter();
         var testerNavigation = new Mapper();
         var repeat = new NavigationRepeat();
         var panel = new PanelNavigator();
@@ -215,10 +217,12 @@ internal sealed class ControllerHost : IDisposable
                         _desktop(default);
                         mapper = new Mapper(mapper.Driving && previous?.Profile.Id == profile.Id && profile.ViceKeys);
                         testerNavigation = new Mapper();
+                        digital.Reset();
+                        directions = new DirectionFilter();
                         repeat = new NavigationRepeat();
                         panel = new PanelNavigator();
                     }
-                    if (wasPanel && !inPanel || previous != null && (previous.Focus != plan.Focus ||
+                    if (wasPanel && !inPanel || previous != null && (previous.Focus != plan.Focus || previous.Handoff != plan.Handoff ||
                         previous.Profile.Id != profile.Id && plan.Focus == FocusMode.Game))
                         blockUntilUp = true;
                     wasPanel = inPanel;
@@ -257,6 +261,7 @@ internal sealed class ControllerHost : IDisposable
                 bool mapInput = wantsOutput && (!needsPad || target != null || plan.Focus != FocusMode.Game || inPanel);
                 if (mapInput && !claimed)
                 {
+                    blockUntilUp |= (raw.Buttons & PhysicalPresses) != 0 || raw.LeftTrigger > .15f || raw.RightTrigger > .15f;
                     claimed = true;
                     device.BeginFeedback();
                     lastWatchdog = 0;
@@ -275,6 +280,8 @@ internal sealed class ControllerHost : IDisposable
                 }
 
                 var corrected = plan.Calibration.Apply(raw);
+                if (claimed && !blockUntilUp && profile.Output == OutputKind.Xbox360 && plan.Focus == FocusMode.Game)
+                    corrected = corrected with { Buttons = directions.Step(digital.Step(raw.Buttons, seconds, 12), seconds, 20, false) };
                 var mapped = default(MappedFrame);
                 if (inPanel)
                 {

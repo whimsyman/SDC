@@ -123,6 +123,7 @@ public sealed class Profile
         if (configured != PadMode.Automatic) return configured;
         if (Touchpad) return PadMode.Touchpad;
         if (Output == OutputKind.KeyboardMouse) return left ? PadMode.Scroll : PadMode.Mouse;
+        if (Output == OutputKind.Xbox360) return PadMode.Off;
         return left ? PadMode.DPad : PadMode.RightStick;
     }
 
@@ -222,6 +223,9 @@ public sealed class AppSettings
     public bool LinkGames { get; set; } = true;
     public bool DesktopOnShell { get; set; } = true;
     public bool YieldToSteam { get; set; }
+    public bool SteamGames { get; set; } = true;
+    public bool SteamMenus { get; set; } = true;
+    public bool NativeDesktop { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool Paused { get; set; }
     public bool NotifyChanges { get; set; }
