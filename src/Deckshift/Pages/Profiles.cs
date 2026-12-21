@@ -138,7 +138,7 @@ internal sealed partial class ControllerWindow
             Sides(Head("Feedback & shortcuts"), ProfilePicker(206)), Divider(14),
             Columns(Range("Rumble strength", Profile.Rumble, 0, 100, v => { Profile.Rumble = v; Changed(); }),
                 Btn("Test vibration", TestVibration, "vibe"), 28, 1.9),
-            Setting("Trackpad feedback", "Brief vibration on a pad press.", Switch("Trackpad feedback", Profile.TapFeedback, on => { Profile.TapFeedback = on; Changed(); })),
+            Setting("Mouse & haptics", "Tune pointer stability, button clicks and game vibration.", Btn("Tune controls", () => ShowFeel(true), "sliders")),
             Divider(12),
             Setting("Steam button shortcuts", "Hold Steam with X for the keyboard, R1 for a screenshot, or the right pad and triggers for mouse controls.",
                 Switch("Steam button shortcuts", Profile.SteamShortcuts, on => { Profile.SteamShortcuts = on; Changed(); })));

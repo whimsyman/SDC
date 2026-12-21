@@ -23,7 +23,8 @@ public partial class App : Application
             {
                 try
                 {
-                    _controller.CheckLayout("home", "mapping", "sticks", "pads", "profiles", "test", "settings");
+                    _controller.CheckLayout("home", "mapping", "sticks", "pads", "feel", "profiles", "test", "settings");
+                    _controller.ShowFeel(true);
                     foreach (var kind in new[] { OutputKind.Xbox360, OutputKind.DualShock4, OutputKind.DualSense })
                     {
                         using var pad = new Windows.ViiperPad(kind, false);
@@ -49,6 +50,7 @@ public partial class App : Application
         MainWindow = _controller;
         _tray = new Tray("SDC", _controller.Reveal, ExitApp,
             ("Quick settings", () => _controller.Try(() => Suite.Request(Signal.TogglePanel))),
+            ("Mouse & haptics", () => { _controller.Reveal(); _controller.ShowFeel(false); }),
             ("Next profile", _controller.NextProfile),
             ("Pause / resume", _controller.TogglePause),
             ("App updates", _controller.OpenUpdates));
@@ -58,7 +60,8 @@ public partial class App : Application
         _summary = new ProfileStatus();
         _controller.ProfileText += _summary.Publish;
         _controller.ProfileNotice += name => _tray.Notify("SDC · Profile", name);
-        _instance.Listen([Signal.ShowController, Signal.NextProfile, Signal.PreviousProfile, Signal.TogglePause, Signal.ControllerSetup, Signal.QuitController, Signal.EditOverlay], Handle);
+        _instance.Listen([Signal.ShowController, Signal.NextProfile, Signal.PreviousProfile, Signal.TogglePause, Signal.ControllerSetup,
+            Signal.QuitController, Signal.EditOverlay, Signal.OpenHaptics, Signal.HapticsDown, Signal.HapticsUp], Handle);
         SystemEvents.PowerModeChanged += PowerChanged;
         SystemEvents.SessionSwitch += SessionChanged;
         if (!hidden) Handle(requested);
@@ -71,6 +74,9 @@ public partial class App : Application
         {
             case Signal.QuitController: ExitApp(); break;
             case Signal.EditOverlay: _controller.EditOverlay(); break;
+            case Signal.OpenHaptics: _controller.Reveal(); _controller.ShowFeel(true); break;
+            case Signal.HapticsDown: _controller.AdjustHaptics(-5); break;
+            case Signal.HapticsUp: _controller.AdjustHaptics(5); break;
             case Signal.TogglePause: _controller.TogglePause(); break;
             case Signal.NextProfile: _controller.NextProfile(); break;
             case Signal.PreviousProfile: _controller.PreviousProfile(); break;

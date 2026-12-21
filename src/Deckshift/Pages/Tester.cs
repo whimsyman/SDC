@@ -58,13 +58,21 @@ internal sealed partial class ControllerWindow
         base.Dismiss();
     }
 
-    private void TestVibration()
+    private void TestVibration() => TestVibration(HapticSide.Both);
+
+    private void TestVibration(HapticSide side)
     {
-        if (_config.Source.External) { Toast("External controller input is read-only. Vibration is available on the Deck."); return; }
-        if (!_state.Active) { Toast("Enable an SDC output and connect a Deck to test vibration.", true); return; }
-        if (Effective.Rumble == 0) { Toast("Increase rumble strength in Settings to test vibration.", true); return; }
-        _host?.TestRumble();
-        Toast("Sent a short vibration pulse.");
+        if (_handoff || Profile.Output == OutputKind.SteamInput) { Toast("Steam owns the controller. Select an SDC profile to test.", true); return; }
+        if (_config.Paused || !_state.Active) { Toast("Resume SDC and connect the selected controller to test.", true); return; }
+        if (_state.Feedback.Device == HapticDevice.None)
+        {
+            Toast(_config.Source.Vibration ? "Windows didn’t find a compatible feedback interface." : "Choose your input device and turn on Allow vibration.", true);
+            return;
+        }
+        if (Profile.Rumble == 0 || (side == HapticSide.Right || Profile.Haptics.Left == 0) &&
+            (side == HapticSide.Left || Profile.Haptics.Right == 0)) { Toast("Increase the master and side levels in Mouse & haptics.", true); return; }
+        _host?.TestRumble(side);
+        if (Page != "feel") Toast("Testing both sides for 320 ms.");
     }
 
     private FrameworkElement Tester()

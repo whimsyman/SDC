@@ -61,6 +61,7 @@ try {
             $timer.Restart()
             while ($reader.ReadInt32(0) -eq 0 -and $timer.Elapsed.TotalSeconds -lt 5) { Start-Sleep -Milliseconds 100 }
             if ($reader.ReadInt32(0) -notin (1..252)) { throw 'SDC did not publish a valid profile name.' }
+            if ($reader.ReadInt32(252) -notin (0..101)) { throw 'Unexpected haptic level in quick settings.' }
             Write-Host "SDC published a profile on Deck Manager's read channel."
         }
         finally { $reader.Dispose() }

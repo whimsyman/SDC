@@ -162,7 +162,7 @@ internal sealed class QuickPanel : FloatingWindow
                 _bars.Add(bar); row.Children.Add(bar.MarginOf(0, 14, 0, 0));
             }
             var button = Btn(label, () => { Select(index); adjust(0); }, ghost: true);
-            button.MinHeight = meter ? 72 : 54;
+            button.MinHeight = meter ? 66 : 48;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             button.Content = row;
             if (meter)
@@ -218,6 +218,20 @@ internal sealed class QuickPanel : FloatingWindow
         {
             if (d == 0 || _hud.IsVisible != (d > 0)) _hud.Toggle();
             Update();
+        });
+        Add("vibe", "Haptics", d =>
+        {
+            try
+            {
+                if (d == 0 || _model.Haptics == null)
+                {
+                    DismissPanel();
+                    Suite.Request(Signal.OpenHaptics);
+                    return;
+                }
+                if (!Suite.Send(d < 0 ? Signal.HapticsDown : Signal.HapticsUp)) Hint("Open SDC to adjust feedback.");
+            }
+            catch (Exception ex) { Hint(ex.Message); }
         });
         Add("sliders", "Deck Manager", d => { if (d == 0) OpenPage("home"); });
         content.Children.Add(Divider(11));
@@ -285,7 +299,8 @@ internal sealed class QuickPanel : FloatingWindow
         _rows[3].Value.Text = _model.FanPending ? "Applying…" : value.Fan == null ? "Set up" : ManagerState.FanName(value.Fan.Value.Mode);
         _rows[4].Value.Text = _model.Profile ?? "Open SDC";
         _rows[5].Value.Text = _hud.IsVisible ? "On" : "Off";
-        _rows[6].Value.Text = "Open";
+        _rows[6].Value.Text = _model.Haptics is int level ? level == 0 ? "Muted" : level + "%" : "Open SDC";
+        _rows[7].Value.Text = "Open";
         if (Environment.TickCount64 > _hintUntil)
             _hint.Text = "↑ ↓  Move      ← →  Adjust      A  Select      B  Close";
     }

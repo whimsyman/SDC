@@ -3,9 +3,11 @@ using System.Diagnostics;
 namespace Deckshift.Windows;
 
 internal enum FocusMode { Game, Settings, Tester }
-internal sealed record Plan(Profile Profile, Calibration Calibration, DriverProbe Drivers, bool Paused, bool Handoff, FocusMode Focus);
+internal sealed record Plan(Profile Profile, Calibration Calibration, DriverProbe Drivers, bool Paused, bool Handoff, FocusMode Focus,
+    PointerSettings? Pointer = null);
 internal sealed record LiveState(bool Connected = false, bool Active = false, string? Backend = null, string? Error = null,
-    int Rate = 0, DeckState Raw = default, MappedFrame Output = default, long Updated = 0);
+    int Rate = 0, DeckState Raw = default, MappedFrame Output = default, long Updated = 0,
+    HapticStatus Feedback = default, GameFeedback RecentGame = default, long LastGameAt = 0);
 
 internal sealed class ControllerHost : IDisposable
 {
@@ -23,7 +25,7 @@ internal sealed class ControllerHost : IDisposable
     private volatile bool _stop;
     private volatile bool _sleep;
     private int _rescan;
-    private long _testUntil;
+    private int _test;
     private readonly Profile _navigation = Profile.Desktop();
     public event Action<Command>? Requested;
     public LiveState Live => _live;
@@ -57,7 +59,11 @@ internal sealed class ControllerHost : IDisposable
     }
     public void Reconnect() { Interlocked.Increment(ref _rescan); _wake.Set(); }
     public void Suspend(bool suspend) { _sleep = suspend; Reconnect(); }
-    public void TestRumble() => Interlocked.Exchange(ref _testUntil, Environment.TickCount64 + 350);
+    public void TestRumble(HapticSide side = HapticSide.Both)
+    {
+        if (_live.Active && _live.Feedback.Device != HapticDevice.None)
+            Interlocked.Exchange(ref _test, 1 + (int)side);
+    }
 
     private void Work()
     {
@@ -103,12 +109,16 @@ internal sealed class ControllerHost : IDisposable
         var testerNavigation = new Mapper();
         var repeat = new NavigationRepeat();
         var panel = new PanelNavigator();
-        var feedback = new Feedback();
+        var feedback = new HapticMixer();
+        FeedbackWriter? writer = null;
+        GameFeedback recentGame = default;
+        long lastGameAt = 0;
         bool wasPanel = false, heldQam = false;
         bool blockUntilUp = false;
         long lastWatchdog = 0, lastDisplay = 0, lastTime = Stopwatch.GetTimestamp();
         long retryAt = 0, rateStart = Environment.TickCount64;
         int count = 0, rate = 0;
+        uint lastSequence = 0;
         string? issue = null;
         try
         {
@@ -121,6 +131,15 @@ internal sealed class ControllerHost : IDisposable
                 long time = Stopwatch.GetTimestamp();
                 float seconds = (float)Stopwatch.GetElapsedTime(lastTime, time).TotalSeconds;
                 lastTime = time;
+                // Neptune samples at 250 Hz. Queued reads after a Windows scheduling stall
+                // can arrive back to back. Use the device clock to integrate stick velocity.
+                if (device.IsDeck && lastSequence != 0 && seconds < .055f)
+                {
+                    var steps = unchecked(raw.Sequence - lastSequence);
+                    if (steps is > 0 and <= 12) seconds = steps * .004f;
+                    else if (steps > 12) seconds = .060f;
+                }
+                lastSequence = raw.Sequence;
                 bool inPanel = _overlay.IsOpen(now);
                 bool qam = raw.Has(DeckButton.QuickAccess);
                 bool toggle = qam && !heldQam;
@@ -134,6 +153,17 @@ internal sealed class ControllerHost : IDisposable
                 bool controlsChanged = previous != plan;
                 if (controlsChanged || wasPanel != inPanel)
                 {
+                    if (previous?.Profile.Id != profile.Id || desired != connectedMode)
+                    {
+                        recentGame = default;
+                        lastGameAt = 0;
+                    }
+                    if (previous?.Focus != plan.Focus || previous.Profile.Id != profile.Id || wasPanel != inPanel)
+                    {
+                        feedback.Cancel();
+                        target?.ClearFeedback();
+                        Interlocked.Exchange(ref _test, 0);
+                    }
                     // A control change can rebuild a profile many times during one drag.
                     // Never release the primary button in the middle of a settings gesture.
                     bool continuingUi = previous?.Focus == FocusMode.Settings && plan.Focus == FocusMode.Settings;
@@ -155,10 +185,10 @@ internal sealed class ControllerHost : IDisposable
                         issue = null;
                         if (!wantsOutput || desired != connectedMode)
                         {
-                            if (claimed) { Restore(device); claimed = false; }
+                            if (claimed) { Restore(device, ref writer); claimed = false; }
                             Release(ref target);
                             connectedMode = null;
-                            feedback = new Feedback();
+                            feedback = new HapticMixer();
                         }
                         previous = plan;
                     }
@@ -170,6 +200,7 @@ internal sealed class ControllerHost : IDisposable
                         if (desired != OutputKind.KeyboardMouse) target = _create(profile.Output, plan.Drivers);
                         connectedMode = desired;
                         claimed = true;
+                        device.BeginFeedback();
                         lastWatchdog = 0;
                         issue = null;
                     }
@@ -180,10 +211,9 @@ internal sealed class ControllerHost : IDisposable
                         retryAt = now + 5000;
                     }
                 }
-                if (claimed && device.IsDeck && (lastWatchdog == 0 || now - lastWatchdog >= 600))
+                if (claimed && writer == null && device.FeedbackDevice != HapticDevice.None)
                 {
-                    device.Write(DeckProtocol.ClearDesktopButtons());
-                    device.Write(DeckProtocol.DisableDesktopMouse());
+                    writer = new FeedbackWriter(device);
                     lastWatchdog = now;
                 }
 
@@ -202,14 +232,14 @@ internal sealed class ControllerHost : IDisposable
                 else if (!claimed || plan.Focus == FocusMode.Tester)
                 {
                     // The test page shows mapped values while sending neutral output.
-                    if (plan.Focus == FocusMode.Tester) mapped = mapper.Map(corrected, profile, seconds);
+                    if (plan.Focus == FocusMode.Tester) mapped = mapper.Map(corrected, profile, seconds, plan.Pointer);
                     if (toggle && (handoff || profile.Binding(DeckButton.QuickAccess) == ActionId.Overlay))
                         Requested?.Invoke(Command.Overlay);
                 }
                 else
                 {
                     var current = plan.Focus == FocusMode.Settings ? _navigation : profile;
-                    mapped = mapper.Map(corrected, current, seconds);
+                    mapped = mapper.Map(corrected, current, seconds, plan.Pointer);
                     if (plan.Focus == FocusMode.Settings) repeat.Update(ref mapped, now);
                     if (mapped.Commands != 0) Requested?.Invoke(mapped.Commands);
                 }
@@ -220,7 +250,7 @@ internal sealed class ControllerHost : IDisposable
                     if (plan.Focus == FocusMode.Tester)
                     {
                         var nav = testerNavigation.Map(device.IsDeck ? corrected : corrected with
-                            { Buttons = corrected.Buttons & ~DeckButton.View }, _navigation, seconds);
+                            { Buttons = corrected.Buttons & ~DeckButton.View }, _navigation, seconds, plan.Pointer);
                         output = !inPanel && raw.Has(device.IsDeck ? DeckButton.Steam : DeckButton.View) ? nav : default;
                     }
                     if (!_desktop(output)) issue = "Windows blocked keyboard or mouse output. Check the game’s privilege level.";
@@ -230,8 +260,21 @@ internal sealed class ControllerHost : IDisposable
                         var pad = plan.Focus == FocusMode.Game && !inPanel ? output : default;
                         target.Submit(pad, seconds);
                     }
-                    if (device.IsDeck) feedback.Pump(device, profile, inPanel || plan.Focus != FocusMode.Game ? 0 : target?.Motors ?? 0,
-                        Tuning.WithThresholds(raw, profile), now, Interlocked.Read(ref _testUntil));
+                    if (writer != null)
+                    {
+                        int test = Interlocked.Exchange(ref _test, 0);
+                        if (test != 0) feedback.Test((HapticSide)(test - 1), now);
+                        bool gameFocus = !inPanel && plan.Focus == FocusMode.Game && !blockUntilUp;
+                        var game = gameFocus && target != null ? target.ReadFeedback(now) : default;
+                        if (game.Levels.Active) { recentGame = game; lastGameAt = now; }
+                        feedback.PreferMotorTaps = writer.MotorFallback;
+                        feedback.PreferPulseRumble = writer.PulseFallback;
+                        var command = feedback.Step(device.FeedbackDevice, profile, game, corrected, mapped, now,
+                            !blockUntilUp || inPanel);
+                        bool refresh = device.IsDeck && now - lastWatchdog >= 600;
+                        writer.Post(command, refresh);
+                        if (refresh) lastWatchdog = now;
+                    }
                 }
 
                 count++;
@@ -242,7 +285,8 @@ internal sealed class ControllerHost : IDisposable
                 }
                 if (now - lastDisplay >= 15 || controlsChanged)
                 {
-                    _live = new(true, claimed, target?.Backend ?? (claimed ? "Windows" : null), issue, rate, raw, mapped, now);
+                    _live = new(true, claimed, target?.Backend ?? (claimed ? "Windows" : null), issue, rate, raw, mapped, now,
+                        feedback.Status with { Error = writer?.Error }, recentGame, lastGameAt);
                     lastDisplay = now;
                 }
             }
@@ -250,16 +294,25 @@ internal sealed class ControllerHost : IDisposable
         finally
         {
             _desktop(default);
-            if (claimed) Restore(device);
+            if (claimed) Restore(device, ref writer);
             Release(ref target);
             _live = new();
         }
     }
 
-    private static void Restore(IDeckConnection device)
+    private static void Restore(IDeckConnection device, ref FeedbackWriter? writer)
     {
+        writer?.Dispose();
+        writer = null;
+        if (device.FeedbackDevice != HapticDevice.None)
+        {
+            try { device.SendFeedback(new(FeedbackWrite.Rumble, default)); }
+            catch (Exception ex) { Suite.Log("Stop feedback. " + ex.Message); }
+        }
+        try { device.EndFeedback(); }
+        catch (Exception ex) { Suite.Log("Release feedback. " + ex.Message); }
         if (!device.IsDeck) return;
-        foreach (var item in new[] { DeckProtocol.Rumble(0, 0), DeckProtocol.RestoreDesktopButtons(), DeckProtocol.RestoreDesktopSettings() })
+        foreach (var item in new[] { DeckProtocol.RestoreDesktopButtons(), DeckProtocol.RestoreDesktopSettings() })
         {
             try { device.Write(item); }
             catch (Exception ex) { Suite.Log("Controller restore. " + ex.Message); }

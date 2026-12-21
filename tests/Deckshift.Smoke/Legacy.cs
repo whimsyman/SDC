@@ -22,7 +22,7 @@ internal static partial class Program
                 var device = Find()!;
                 Console.WriteLine("Windows found " + device.GetProductName() + ", report size " + device.GetMaxInputReportLength());
                 Require(device.GetProductName() == format.Name, "Wrong gamepad name");
-                Require(SpinWait.SpinUntil(() => DirectInputSees(format), 5000), "DirectInput did not find " + format.Name);
+                Require(SpinWait.SpinUntil(() => DirectInputSees(format), 5000), "DirectInput did not find force feedback on " + format.Name);
                 Require(!ExternalTransport.List().Any(d => d.Vendor == LegacyReport.Vendor), "A virtual gamepad was offered as physical input.");
                 var parser = new HidPadParser(device.GetReportDescriptor(), new InputSource(InputLayout.PS2Circle));
                 using var stream = device.Open();
@@ -48,10 +48,51 @@ internal static partial class Program
                         Math.Abs(decoded.RightStick.X - frame.RightStick.X) < .015f, "USB adapter buttons, POV or axes failed. " + decoded);
                 }
                 Console.WriteLine(OutputCheck.Inspect(mode) + ". Verified neutral, active and released input.");
+                using var window = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("SDC DirectInput test")
+                    { WindowStyle = unchecked((int)0x80000000), Width = 16, Height = 16 });
+                DirectInputForce? matched = null;
+                Require(SpinWait.SpinUntil(() => (matched = DirectInputForce.Open(device, window.Handle)) != null, 1200),
+                    "Failed to match DirectInput and HID paths.");
+                using (var force = matched!)
+                foreach (bool periodic in new[] { false, true })
+                {
+                    force.Play(new MotorLevels(168, 168), 700, periodic);
+                    Require(SpinWait.SpinUntil(() => pad.Motors != 0, 1500), "No DirectInput motor output.");
+                    Console.WriteLine("Windows " + (periodic ? "sine" : "constant") + " feedback " + pad.Motors.ToString("X4"));
+                    Require(pad.Motors == 0xa8a8, "Wrong DirectInput amplitude.");
+                    force.Play(new MotorLevels(0, 160), 400, periodic);
+                    Require(SpinWait.SpinUntil(() => pad.Motors == 0xa000, 300), "Directional DirectInput update " + pad.Motors.ToString("X4"));
+                    force.Play(default);
+                    Require(SpinWait.SpinUntil(() => pad.Motors == 0, 400), "Explicit DirectInput stop failed.");
+                    force.Play(new MotorLevels(151, 0), 130, periodic);
+                    Require(SpinWait.SpinUntil(() => pad.Motors == 151, 300), "Left effect failed.");
+                    Require(SpinWait.SpinUntil(() => pad.Motors == 0, 350), "DirectInput auto-stop failed.");
+                }
+                var hwnd = window.Handle;
+                Task.Run(() => CheckAdapter(device, hwnd, pad)).GetAwaiter().GetResult();
             }
             Require(SpinWait.SpinUntil(() => Find() == null, 8000), "Device did not disconnect.");
             Console.WriteLine("Windows removed " + format.Name);
         }
+    }
+
+    private static void CheckAdapter(HidDevice device, nint hwnd, LegacyPad pad)
+    {
+        using var external = new ExternalTransport(device, new InputSource(InputLayout.PS2Circle, Vibration: true), hwnd);
+        external.BeginFeedback();
+        Require(external.FeedbackDevice == HapticDevice.DirectInput, "No Windows adapter force interface.");
+        using (var writer = new FeedbackWriter(external))
+        {
+            writer.Post(new HapticCommand(FeedbackWrite.Rumble, new MotorLevels(134, 134)), false);
+            int peak = 0;
+            Require(SpinWait.SpinUntil(() => (peak = Math.Max(peak, pad.Motors)) == 0x8686, 1500),
+                "Windows adapter feedback writer failed " + peak.ToString("X4") + ". " + writer.Error);
+            writer.Post(new HapticCommand(FeedbackWrite.Rumble, default), false);
+            Require(SpinWait.SpinUntil(() => pad.Motors == 0, 200), "Adapter stop failed.");
+        }
+        external.EndFeedback();
+        Require(external.FeedbackDevice == HapticDevice.None, "Windows adapter was not released.");
+        Console.WriteLine("Verified opt-in Windows adapter feedback through the SDC writer.");
     }
 
     private static void LegacyLoopback()
@@ -79,10 +120,10 @@ internal static partial class Program
                 BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(8), 0x10001);
                 BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(12), 1);
                 BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(16), endpoint);
-                BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(24), 255);
+                BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(24), 4096);
                 if (descriptor != 0)
                 {
-                    header[40] = 0x80; header[41] = 6; header[43] = (byte)descriptor; header[46] = 255;
+                    header[40] = 0x80; header[41] = 6; header[43] = (byte)descriptor; header[47] = 16;
                 }
                 stream.Write(header);
                 stream.ReadExactly(header);
@@ -101,7 +142,8 @@ internal static partial class Program
                 var frame = new MappedFrame { Buttons = i % 2 == 0 ? PadButtons.A : PadButtons.B, LeftTrigger = i / 50f };
                 pad.Submit(frame, .004f);
                 format.Encode(frame, expected);
-                Require(expected.SequenceEqual(ReadEndpoint(1)), "Incorrect gamepad data.");
+                var actual = ReadEndpoint(1);
+                Require(actual[0] == 1 && actual.AsSpan(1).SequenceEqual(expected), "Incorrect gamepad data.");
             }
             Console.WriteLine("Verified HID enumeration and 50 reports over loopback for " + format.Name + ".");
         }

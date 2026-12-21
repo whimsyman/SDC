@@ -27,6 +27,7 @@ internal static partial class Program
             Require(ControllerWindow.DescribeOutput(frame,p)=="On-screen keyboard","Steam+X layer");
         }
         ControllerSession();
+        FeedbackSession();
         ExternalSession();
         var data=new Hardware();
         _=data.Read();
@@ -126,6 +127,7 @@ internal static partial class Program
         private readonly object _gate = new();
         private DeckState _state;
         public readonly ConcurrentQueue<byte[]> Features=new();
+        public Action<byte[]>? BeforeWrite;
         public int Disposed;
         public void Set(DeckButton b = 0,float l=0,float r=0)
         {
@@ -136,7 +138,11 @@ internal static partial class Program
             Thread.Sleep(3);
             lock (_gate) return _state;
         }
-        public void Write(byte[] feature) => Features.Enqueue(feature);
+        public void Write(byte[] feature)
+        {
+            BeforeWrite?.Invoke(feature);
+            Features.Enqueue(feature);
+        }
         public void Dispose()=>Interlocked.Increment(ref Disposed);
     }
 
@@ -144,11 +150,60 @@ internal static partial class Program
     {
         public readonly ConcurrentQueue<MappedFrame> Events=new();
         public string Backend => kind.ToString();
-        public int Motors => 0;
+        public int Motors => Volatile.Read(ref _motors);
+        private int _motors;
+        public void GameOutput(int value) => Volatile.Write(ref _motors, value);
+        public void ClearFeedback() => GameOutput(0);
         public volatile bool Disposed;
         public void Submit(in MappedFrame f, float seconds)=> Events.Enqueue(f);
         public void Dispose()=>Disposed=true;
     }
+    private static void FeedbackSession()
+    {
+        var device = new SimulatedDeck();
+        var target = new SimulatedPad(OutputKind.Xbox360);
+        var profile = new Profile { Rumble = 100 };
+        profile.Haptics.BoostQuiet = false;
+        var plan = new Plan(profile, new(), new(true, false), false, false, FocusMode.Game);
+        using var worker = new ControllerHost(plan, () => device, (_, _) => target, _ => true);
+        void Until(Func<bool> f, string message) => Require(SpinWait.SpinUntil(f, 2500), message);
+        Until(() => worker.Live.Active, "Feedback host setup.");
+        target.GameOutput(0x79d0);
+        Until(() => device.Features.Any(d => d[1] == 0xeb && d[6] == 0xd0 && d[8] == 0x79), "Game motor forwarding.");
+        Until(() => worker.Live.RecentGame.Levels.Packed == 0x79d0, "Recent game output.");
+        worker.Apply(plan with { Focus = FocusMode.Settings });
+        Until(() => device.Features.Any(d => d[1] == 0xeb && d[6] == 0 && d[8] == 0), "Stop game output on focus change.");
+        Require(target.Motors == 0 && worker.Live.LastGameAt != 0, "Clear stale state but retain game diagnostics.");
+        using var started = new ManualResetEventSlim();
+        using var ready = new ManualResetEventSlim();
+        device.BeforeWrite = x =>
+        {
+            if (x[1] != 0x8f) return;
+            started.Set();
+            ready.Wait(1500);
+            throw new IOException("Simulated unsupported native click.");
+        };
+        device.Set(DeckButton.RightPadClick);
+        Until(() => started.IsSet, "No native haptic pulse.");
+        int submitted = target.Events.Count;
+        device.Set();
+        Require(SpinWait.SpinUntil(() => target.Events.Count >= submitted + 5, 750), "Feature I/O blocked input.");
+        ready.Set();
+        Until(() => worker.Live.Feedback.Error != null, "A pulse error must be visible.");
+        device.BeforeWrite = null;
+        device.Features.Clear();
+        device.Set(DeckButton.LeftPadClick);
+        Until(() => device.Features.Any(d => d[1] == 0xeb && d[6] > 0 && d[8] == 0), "Failed fallback to motor taps.");
+        device.Set();
+        Until(() => device.Features.Any(d => d[1] == 0xeb && d[6] == 0 && d[8] == 0), "Fallback failed to stop.");
+        worker.TestRumble(HapticSide.Right);
+        Until(() => device.Features.Any(d => d[1] == 0xeb && d[6] == 0 && d[8] > 0), "Right motor test.");
+        worker.Apply(plan with { Handoff = true });
+        Until(() => target.Disposed && !worker.Live.Active, "Feedback handoff failed.");
+        Require(device.Features.Last()[1] == 0x8e, "A late feedback write overrode Steam handoff.");
+        Console.WriteLine("Game motor routing, background writes, rejected pulse recovery, side tests and handoff passed.");
+    }
+
     private static void ExternalSession()
     {
         var input = new SimulatedDeck { IsDeck = false };

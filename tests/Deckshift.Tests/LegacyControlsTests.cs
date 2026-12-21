@@ -29,8 +29,8 @@ public sealed class LegacyControlsTests
         Assert.Equal(ActionId.R3, p.Binding(DeckButton.RightPadClick));
         var legacy = new LegacyReport(output);
         Assert.Equal(length, legacy.Length);
-        Assert.Equal(34, legacy.Descriptor(2, 0).Length);
-        Assert.Equal(legacy.Descriptor(0x22, 0).Length, legacy.Descriptor(0x21, 0)[7]);
+        Assert.Equal(41, legacy.Descriptor(2, 0).Length);
+        Assert.Equal(legacy.Descriptor(0x22, 0).Length, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(legacy.Descriptor(0x21, 0)[7..]));
         var report = new byte[legacy.Length];
         legacy.Encode(default, report);
         Assert.Equal(new byte[] { 0, 0, 8, 128, 128, 128, 128 }, report[..7]);

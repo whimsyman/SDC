@@ -21,10 +21,11 @@ internal static partial class Program
         Ui.LoadTheme(false);
         var controller = new ControllerWindow(() => { }, true);
         Prepare(controller);
-        foreach (var page in new[] { "home", "mapping", "sticks", "pads", "test", "profiles", "settings" })
+        foreach (var page in new[] { "home", "mapping", "sticks", "pads", "feel", "test", "profiles", "settings" })
         {
             controller.Navigate(page); Capture(controller, "sdc-" + page);
         }
+        controller.ShowFeel(true); Capture(controller,"sdc-haptics");
         controller.Navigate("home");
         controller.RenderLive(new LiveState(Raw: new DeckState { RightStick = new(.78f, .63f), Buttons = DeckButton.X }));
         Capture(controller, "sdc-x-pressed");
@@ -33,6 +34,34 @@ internal static partial class Program
         controller.Width = 850; controller.Height = 496;
         Capture(controller, "sdc-handheld");
         CheckDeck(controller);
+        controller.ShowFeel(false); Capture(controller, "pointer-handheld");
+        Button FindButton(string name) => Children<Button>(controller).First(x =>
+            System.Windows.Automation.AutomationProperties.GetName(x) == name);
+        Slider FindSlider(string name) => Children<Slider>(controller).First(x =>
+            System.Windows.Automation.AutomationProperties.GetName(x) == name);
+        void Press(string name)
+        {
+            Require(controller.RouteKey(Key.Enter, FindButton(name)), "Could not activate " + name);
+            controller.UpdateLayout();
+        }
+        Press("Steady");
+        Require(FindSlider("Trackpad").Value == 78 && FindSlider("Mouse stick deadzone").Value == 20,
+            "Controller activation did not change the pointer preset.");
+        Press("Balanced");
+        Press("Haptics");
+        controller.AdjustHaptics(-5);
+        controller.UpdateLayout();
+        Require(FindSlider("Master").Value == 75, "Overlay strength did not reach the active profile.");
+        controller.AdjustHaptics(5);
+        controller.UpdateLayout();
+        Require(FindSlider("Master").Value == 80, "Overlay strength could not be restored.");
+        Console.WriteLine("Controller activation of pointer presets, haptic tab and overlay adjustment passed.");
+        controller.RenderLive(new LiveState(true, true, "USB/IP", Feedback: new(HapticDevice.SteamDeck, default,
+            new(176, 176), HapticSource.Test), RecentGame: new(new(180, 98), HapticSource.Game),
+            LastGameAt: Environment.TickCount64 - 12000));
+        Capture(controller, "haptics-sample");
+        controller.RenderLive(new LiveState());
+        controller.Navigate("home");
         bool toggled = false;
         var probe = Ui.Switch("Probe", false, x => toggled = x);
         Require(controller.RouteKey(Key.Enter, probe) && toggled, "A button toggle on");

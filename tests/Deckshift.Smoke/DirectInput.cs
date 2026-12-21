@@ -34,7 +34,7 @@ internal static partial class Program
                 found = true;
                 Console.WriteLine("DirectInput 8 reports " + Marshal.PtrToStringUni(info + 40) + " as an attached game controller.");
                 return 0;
-            }, 0, 1));
+            }, 0, 0x101)); // attached gamepads with force feedback
         }
         finally { Marshal.FinalReleaseComObject(di); }
         return found;

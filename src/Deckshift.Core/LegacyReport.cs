@@ -22,6 +22,7 @@ public sealed class LegacyReport
         _report =
         [
             0x05, 0x01, 0x09, 0x05, 0xa1, 0x01,                // Generic Desktop, Game Pad
+            0x85, 0x01,                                        // Input report 1
             0x05, 0x09, 0x19, 0x01, 0x29, 0x0d,                // Buttons 1..13
             0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x0d, 0x81, 0x02,
             0x95, 0x03, 0x81, 0x03,                            // 3 bits padding
@@ -31,14 +32,15 @@ public sealed class LegacyReport
             0x65, 0x00, 0x35, 0x00, 0x45, 0x00,
             0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35,    // X, Y, Z, Rz
             .. (ps3 ? new byte[] { 0x09, 0x33, 0x09, 0x34 } : []), // independent trigger axes
-            0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, (byte)(Length - 3), 0x81, 0x02, 0xc0
+            0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, (byte)(Length - 3), 0x81, 0x02,
+            .. ForceDescriptor.Build(), 0xc0
         ];
         _device = [18, 1, 0, 2, 0, 0, 0, 64, 0, 0, 0, 0, 0, 1, 1, 2, 3, 1];
         BinaryPrimitives.WriteUInt16LittleEndian(_device.AsSpan(8), Vendor);
         BinaryPrimitives.WriteUInt16LittleEndian(_device.AsSpan(10), Product);
-        _hid = [9, 0x21, 0x11, 0x01, 0, 1, 0x22, (byte)_report.Length, 0];
-        _config = [9, 2, 34, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 1, 3, 0, 0, 0,
-                   .. _hid, 7, 5, 0x81, 3, 16, 0, 4];
+        _hid = [9, 0x21, 0x11, 0x01, 0, 1, 0x22, (byte)_report.Length, (byte)(_report.Length >> 8)];
+        _config = [9, 2, 41, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 2, 3, 0, 0, 0,
+                   .. _hid, 7, 5, 0x81, 3, 16, 0, 4, 7, 5, 0x02, 3, 64, 0, 4];
     }
 
     public ReadOnlySpan<byte> Descriptor(int type, int index) => type switch

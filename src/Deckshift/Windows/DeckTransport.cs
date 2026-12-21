@@ -6,8 +6,15 @@ namespace Deckshift.Windows;
 internal interface IDeckConnection : IDisposable
 {
     bool IsDeck => true;
+    HapticDevice FeedbackDevice => IsDeck ? HapticDevice.SteamDeck : HapticDevice.None;
+    void BeginFeedback() { }
+    void EndFeedback() { }
     DeckState Read();
     void Write(byte[] feature);
+    void SendFeedback(HapticCommand command)
+    {
+        if (IsDeck) Write(command.DeckReport());
+    }
 }
 
 internal sealed class DeckTransport(HidStream stream, int length) : IDeckConnection
@@ -58,33 +65,6 @@ internal sealed class DeckTransport(HidStream stream, int length) : IDeckConnect
 
     public void Write(byte[] feature) => stream.SetFeature(feature);
     public void Dispose() => stream.Dispose();
-}
-
-internal sealed class Feedback
-{
-    private int _last;
-    private long _lastTick;
-    private long _tapUntil;
-    private DeckButton _previous;
-    private const DeckButton Clicks = DeckButton.LeftPadClick | DeckButton.RightPadClick;
-
-    public void Pump(IDeckConnection device, Profile profile, int motors, DeckButton active, long now, long testUntil)
-    {
-        if (testUntil > now) motors = 0xb0b0;
-        if (profile.TapFeedback && (active & ~_previous & Clicks) != 0) _tapUntil = now + 32;
-        _previous = active;
-        if (_tapUntil > now && motors == 0)
-            motors = (((active & DeckButton.LeftPadClick) != 0) ? 88 : 0) |
-                     (((active & DeckButton.RightPadClick) != 0) ? 88 << 8 : 0);
-
-        var left = (ushort)((motors & 255) * 257 * profile.Rumble / 100);
-        var right = (ushort)((motors >> 8) * 257 * profile.Rumble / 100);
-        int signal = left | (right << 16);
-        // Coalesce high-frequency game updates. Stop commands always take priority.
-        if (signal == 0 ? _last == 0 : _last != 0 && now - _lastTick < 50) return;
-        device.Write(DeckProtocol.Rumble(left, right));
-        _last = signal; _lastTick = now;
-    }
 }
 
 // SendInput produces a single down event. Repeat directions inside the app UI

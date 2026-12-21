@@ -18,6 +18,12 @@ internal sealed class ExternalTransport : IDeckConnection
     private readonly HidStream _stream;
     private readonly byte[] _bytes;
     private readonly InputSource _source;
+    private readonly HidDevice _device;
+    private readonly nint _window;
+    private DirectInputForce? _force;
+    private bool _native, _identified;
+    public HapticDevice FeedbackDevice => _force != null ? HapticDevice.DirectInput :
+        _identified && _native ? HapticDevice.DualShock3 : HapticDevice.None;
     private readonly HidPadParser? _parser;
     private DeckState _previous;
     private uint _sequence;
@@ -62,32 +68,48 @@ internal sealed class ExternalTransport : IDeckConnection
         return pads;
     }
 
-    public static IDeckConnection? Open(InputSource source)
+    public static IDeckConnection? Open(InputSource source, nint window = 0)
     {
         if (!source.External) return DeckTransport.Open();
         var device = DeviceList.Local.GetHidDevices().FirstOrDefault(d => Identity(d) == source.Id);
         if (device == null || !Eligible(device)) return null;
         if (source.Layout == InputLayout.PS3Usb && (device.VendorID != 0x054c || device.ProductID != 0x0268))
             throw new InvalidDataException("Choose the USB adapter layout for this controller.");
-        return new ExternalTransport(device, source);
+        return new ExternalTransport(device, source, window);
     }
 
-    internal ExternalTransport(HidDevice device, InputSource source)
+    internal ExternalTransport(HidDevice device, InputSource source, nint window = 0)
     {
         _source = source;
+        _device = device;
+        _window = window;
         _bytes = new byte[device.GetMaxInputReportLength()];
         if (source.Layout != InputLayout.PS3Usb) _parser = new HidPadParser(device.GetReportDescriptor(), source);
         else if (_bytes.Length < 49) throw new InvalidDataException("Use the PS3 Windows layout for this driver.");
         _stream = device.Open();
         try
         {
-            _stream.ReadTimeout = 25;
+            _stream.ReadTimeout = 8;
+            _stream.WriteTimeout = 160;
             if (source.Layout == InputLayout.PS3Usb && device.GetMaxFeatureReportLength() is >= 17 and <= 512)
             {
                 // Official wired DS3 starts reporting after a read of its F2 feature.
                 var feature = new byte[device.GetMaxFeatureReportLength()];
                 feature[0] = 0xf2;
-                try { _stream.GetFeature(feature); }
+                try
+                {
+                    _stream.GetFeature(feature);
+                    if (source.Vibration && feature[0] == 0xf2)
+                    {
+                        try
+                        {
+                            _identified = ExternalInput.IsWiredDualShock3(device.VendorID, device.ProductID,
+                                device.GetManufacturer(), device.GetProductName(), device.GetMaxOutputReportLength(),
+                                device.DevicePath.Contains("vid_054c&pid_0268", StringComparison.OrdinalIgnoreCase));
+                        }
+                        catch (Exception) { _identified = false; }
+                    }
+                }
                 catch (Exception e) when (e is IOException or TimeoutException) { /* Some drivers already enable input. */ }
             }
         }
@@ -106,6 +128,7 @@ internal sealed class ExternalTransport : IDeckConnection
             }
             else if (ExternalInput.TryPs3Usb(_bytes.AsSpan(0, count), out var ps3))
             {
+                _native = true;
                 _previous = ps3;
                 _lastPacket = Environment.TickCount64;
             }
@@ -122,8 +145,34 @@ internal sealed class ExternalTransport : IDeckConnection
         return _previous with { Sequence = ++_sequence };
     }
 
-    public void Write(byte[] feature) => throw new NotSupportedException("External inputs are read-only.");
-    public void Dispose() => _stream.Dispose();
+    public void Write(byte[] feature) => throw new NotSupportedException("Deck feature reports require the built-in controller.");
+
+    public void BeginFeedback()
+    {
+        if (!_source.Vibration || _source.Layout == InputLayout.PS3Usb || _force != null) return;
+        try { _force = DirectInputForce.Open(_device, _window); }
+        catch (Exception e) { Suite.Log("Windows gamepad feedback unavailable. " + e.Message); }
+    }
+
+    public void SendFeedback(HapticCommand command)
+    {
+        if (_force != null) _force.Play(command.Levels);
+        else if (FeedbackDevice == HapticDevice.DualShock3)
+            _stream.Write(ExternalInput.DualShock3Motors(command.Levels));
+    }
+
+    public void EndFeedback()
+    {
+        var force = _force;
+        _force = null;
+        force?.Dispose();
+    }
+
+    public void Dispose()
+    {
+        try { EndFeedback(); }
+        finally { _stream.Dispose(); }
+    }
 }
 
 internal sealed class HidPadParser

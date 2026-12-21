@@ -13,10 +13,12 @@ internal static partial class Program
         if (args.Contains("--download")) VerifyDownload().GetAwaiter().GetResult();
         if (args.Contains("--update-audit")) VerifyUpdates().GetAwaiter().GetResult();
         if (args.Contains("--legacy-devices")) LegacyDevices();
+        if (args.Contains("--feedback-devices")) FeedbackDevices();
         if (args.Contains("--screens")) Screens();
         if (args.Contains("--drivers")) ValidateCatalog(args[Array.IndexOf(args,"--drivers") + 1]).GetAwaiter().GetResult();
         if (args.Contains("--native"))
         {
+            DualSenseHaptics();
             foreach (var mode in new[] { OutputKind.Xbox360, OutputKind.DualShock4, OutputKind.DualSense })
             {
                 using var pad = new ViiperPad(mode, attach: false);

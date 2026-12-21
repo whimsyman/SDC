@@ -48,10 +48,11 @@ internal sealed partial class ControllerWindow
     {
         bool same = pad.Id == _config.Source.Id;
         bool swap = same && _config.Source.SwapRightAxes;
+        bool feedback = same && _config.Source.Vibration;
         var box = Stack(Note("Choose the layout that matches the buttons Windows reports. Use Input tester to check Cross → A, Circle → B, Square → X and Triangle → Y.", 14).MarginOf(0, 0, 0, 13));
         void Choice(InputLayout layout, string name, string detail)
         {
-            var choice = Btn(name, () => SetInput(new InputSource(layout, pad.Id, pad.Name, swap)), ghost: true);
+            var choice = Btn(name, () => SetInput(new InputSource(layout, pad.Id, pad.Name, swap, feedback)), ghost: true);
             choice.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             choice.BorderBrush = Line;
             choice.Content = Sides(Stack(Text(name, 15, High, true), Note(detail).MarginOf(0, 3)),
@@ -65,6 +66,8 @@ internal sealed partial class ControllerWindow
         Choice(InputLayout.PS3Buttons, "PS3 · Windows HID", "13 Triangle, 14 Circle, 15 Cross, 16 Square");
         box.Children.Add(Setting("Swap right stick axes", "For USB adapters with reversed X and Y.",
             Switch("Swap right stick axes", swap, value => swap = value)).MarginOf(0, 8));
+        box.Children.Add(Setting("Allow vibration", "Requires a compatible wired DualShock 3 or a Windows force-feedback adapter. SDC requests exclusive access to force feedback while active.",
+            Switch("Allow vibration", feedback, value => feedback = value)).MarginOf(0, 12));
         Sheet(pad.Name, box, 548);
     }
 

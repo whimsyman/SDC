@@ -8,6 +8,8 @@ internal interface IVirtualPad : IDisposable
 {
     string Backend { get; }
     int Motors { get; }
+    GameFeedback ReadFeedback(long now) => new(MotorLevels.From(Motors));
+    void ClearFeedback() { }
     void Submit(in MappedFrame frame, float seconds);
 }
 
@@ -18,9 +20,12 @@ internal sealed class ViiperPad : IVirtualPad
     private readonly PlayStationReports _ps = new();
     private nuint _server, _pad;
     private uint _bus;
-    private volatile int _motors;
+    private readonly GameMotors _motors = new();
+    private bool _haptics;
     public string Backend => "USB/IP";
-    public int Motors => _motors;
+    public int Motors => ReadFeedback(Environment.TickCount64).Levels.Packed;
+    public GameFeedback ReadFeedback(long now) => _motors.Read(now);
+    public void ClearFeedback() => _motors.Clear();
 
     // Static roots keep native callback delegates valid for late notifications during teardown.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<nuint, ViiperPad> Live = new();
@@ -31,18 +36,30 @@ internal sealed class ViiperPad : IVirtualPad
     };
     private static readonly Ps5Feedback Ps5Callback = (handle, output) =>
     {
-        if (output != 0) Forward(handle, Marshal.ReadByte(output, 3), Marshal.ReadByte(output, 2));
+        if (output != 0 && Live.TryGetValue(handle, out var pad))
+            pad._motors.DualSense(Marshal.ReadByte(output, 0), Marshal.ReadByte(output, 38),
+                Marshal.ReadByte(output, 3), Marshal.ReadByte(output, 2), Environment.TickCount64);
+    };
+    [ThreadStatic] private static byte[]? _samples;
+    private static readonly Ps5Haptics HapticsCallback = (handle, pcm, length) =>
+    {
+        if (pcm == 0 || length is 0 or > 392 || !Live.TryGetValue(handle, out var pad)) return;
+        byte[] samples = _samples ??= new byte[392];
+        Marshal.Copy(pcm, samples, 0, (int)length);
+        pad._motors.VoiceCoils(samples.AsSpan(0, (int)length), Environment.TickCount64);
     };
     private static void Forward(nuint handle, byte left, byte right)
     {
-        if (Live.TryGetValue(handle, out var target)) target._motors = left | (right << 8);
+        if (Live.TryGetValue(handle, out var target)) target._motors.Set(left, right, Environment.TickCount64);
     }
 
-    public ViiperPad(OutputKind mode, bool attach = true)
+    internal uint Bus => _bus;
+
+    public ViiperPad(OutputKind mode, bool attach = true, ushort loopbackTestPort = 0)
     {
         _mode = mode;
         // Only expose the in-process USB bus on loopback, with an OS-assigned port.
-        var server = new ServerConfig { Address = "127.0.0.1:0", Timeout = 5000, HandlerTimeout = 5000, Flush = 1 };
+        var server = new ServerConfig { Address = $"127.0.0.1:{(attach ? 0 : loopbackTestPort)}", Timeout = 5000, HandlerTimeout = 5000, Flush = 1 };
         byte connect = attach ? (byte)1 : (byte)0;
         try
         {
@@ -66,6 +83,11 @@ internal sealed class ViiperPad : IVirtualPad
                 _ => SetDualSenseOutputCallback(_pad, Ps5Callback)
             };
             if (ok == 0) throw new IOException("Couldn’t set up game feedback.");
+            if (mode == OutputKind.DualSense)
+            {
+                _haptics = SetDualSenseRealtimeHapticsCallback(_pad, HapticsCallback) != 0;
+                if (!_haptics) Suite.Log("DualSense haptic channel unavailable. Standard rumble is still active.");
+            }
             Submit(default, .004f);
         }
         catch
@@ -91,6 +113,7 @@ internal sealed class ViiperPad : IVirtualPad
         if (_pad != 0)
         {
             Live.TryRemove(_pad, out _);
+            if (_haptics) SetDualSenseRealtimeHapticsCallback(_pad, null);
             _pad = 0;
         }
         if (_server != 0)
@@ -107,6 +130,7 @@ internal sealed class ViiperPad : IVirtualPad
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Ps4Feedback(nuint pad,
         byte flags, byte small, byte large, byte red, byte green, byte blue, byte flashOn, byte flashOff);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Ps5Feedback(nuint pad, nint output);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Ps5Haptics(nuint pad, nint pcm, nuint length);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
     private struct ServerConfig
@@ -142,6 +166,8 @@ internal sealed class ViiperPad : IVirtualPad
     private static extern byte SetDS4OutputCallback(nuint handle, Ps4Feedback callback);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern byte SetDualSenseOutputCallback(nuint handle, Ps5Feedback callback);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern byte SetDualSenseRealtimeHapticsCallback(nuint handle, Ps5Haptics? callback);
 }
 
 // Existing ViGEmBus installations can also supply Xbox 360 or DS4 output.
@@ -151,8 +177,10 @@ internal sealed class VigemPad : IVirtualPad
     private readonly IVirtualGamepad _pad;
     private readonly PlayStationReports _ps = new();
     private readonly byte[] _report = new byte[63];
-    private volatile int _motors;
-    public int Motors => _motors;
+    private readonly GameMotors _motors = new();
+    public int Motors => ReadFeedback(Environment.TickCount64).Levels.Packed;
+    public GameFeedback ReadFeedback(long now) => _motors.Read(now);
+    public void ClearFeedback() => _motors.Clear();
     public string Backend => "ViGEmBus";
 
     public VigemPad(OutputKind mode)
@@ -162,10 +190,10 @@ internal sealed class VigemPad : IVirtualPad
         {
             _pad.AutoSubmitReport = false;
             if (_pad is IXbox360Controller xbox)
-                xbox.FeedbackReceived += (_, e) => _motors = e.LargeMotor | (e.SmallMotor << 8);
+                xbox.FeedbackReceived += (_, e) => _motors.Set(e.LargeMotor, e.SmallMotor, Environment.TickCount64);
 #pragma warning disable CS0618 // ViGEm's legacy callback provides rumble without a second blocking reader.
             else if (_pad is IDualShock4Controller ps)
-                ps.FeedbackReceived += (_, e) => _motors = e.LargeMotor | (e.SmallMotor << 8);
+                ps.FeedbackReceived += (_, e) => _motors.Set(e.LargeMotor, e.SmallMotor, Environment.TickCount64);
 #pragma warning restore CS0618
             _pad.Connect();
             Submit(default, .004f);

@@ -14,7 +14,7 @@ public enum ActionId
 {
     None, A, B, X, Y, Up, Right, Down, Left, L1, R1, L2, R2, L3, R3, View, Menu, Guide, PadClick, Mic,
     PrimaryClick, SecondaryClick, MiddleClick, Mouse4, Mouse5, ScrollUp, ScrollDown,
-    Overlay, Keyboard, SwitchProfile, GameBar, ShowController, Screenshot, EnterVehicle, ToggleDriving,
+    Overlay, Keyboard, SwitchProfile, GameBar, ShowController, Screenshot, EnterVehicle, ToggleDriving, Precision,
     Backspace = 0x108, Tab = 0x109, Enter = 0x10D, Shift = 0x110, Ctrl, Alt,
     Escape = 0x11B, Space = 0x120, PageUp, PageDown, End, Home, ArrowLeft, ArrowUp, ArrowRight, ArrowDown,
     Insert = 0x12D, Delete, Key0 = 0x130, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9,
@@ -107,6 +107,7 @@ public sealed class Profile
     public PadSettings RightPad { get; set; } = new();
     public MotionSettings Motion { get; set; } = new();
     public int Rumble { get; set; } = 80;
+    public HapticSettings Haptics { get; set; } = new();
     public bool SteamShortcuts { get; set; } = true;
     public bool TapFeedback { get; set; } = true;
 
@@ -206,11 +207,14 @@ public sealed class Profile
         LeftTrigger.Validate(); RightTrigger.Validate();
         LeftPad.Validate(); RightPad.Validate(); Motion.Validate();
         Rumble = Math.Clamp(Rumble, 0, 100);
+        Haptics ??= new();
+        Haptics.Validate();
     }
 }
 
 public sealed class AppSettings
 {
+    public PointerSettings Pointer { get; set; } = new();
     public InputSource Source { get; set; } = new();
     public Calibration ExternalZero { get; set; } = new();
     public List<Profile> Profiles { get; set; } = Profile.Presets();
@@ -235,6 +239,8 @@ public sealed class AppSettings
         if (ExternalZero == null || !ExternalZero.Valid) ExternalZero = new();
         Source ??= new();
         Source.Validate();
+        Pointer ??= new();
+        Pointer.Validate();
     }
 
     public Profile ForGame(string? foreground)

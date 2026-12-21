@@ -69,10 +69,11 @@ public class MappingTests
     public void TrackpadsMoveAndScrollWithNoTouchdownJump()
     {
         var mapper=new Mapper(); var p=Profile.Desktop();
+        var raw=new PointerSettings { RejectJumps=false, Stability=0, Smoothing=0 };
         MappedFrame At(float x, float y) => mapper.Map(new DeckState
         {
             Buttons=DeckButton.RightPadTouch | DeckButton.LeftPadTouch,LeftPad=new(x,y),RightPad=new(x,y)
-        },p,Dt);
+        },p,Dt,raw);
         var first=At(-1,-1);
         Assert.Equal(0,first.MouseX); Assert.Equal(0,first.MouseY); Assert.Equal(0,first.Wheel);
         var second=At(0,0);

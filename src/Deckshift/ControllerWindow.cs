@@ -28,7 +28,7 @@ internal sealed partial class ControllerWindow : Shell
     private Profile Profile => Effective;
     private Profile Effective => _config.ForGame(_skipExe == _currentExe ? null : _currentExe);
     public event Action<string>? StatusText;
-    public event Action<string>? ProfileText;
+    public event Action<string,int?>? ProfileText;
     public event Action<string>? ProfileNotice;
 
     public ControllerWindow(Action exit, bool preview = false) : this(exit, preview, preview ? new AppSettings()
@@ -48,6 +48,7 @@ internal sealed partial class ControllerWindow : Shell
         AddNav("mapping", "Button mapping", "buttons");
         AddNav("sticks", "Sticks & triggers", "sticks");
         AddNav("pads", "Trackpads & gyro", "pads");
+        AddNav("feel", "Mouse & haptics", "vibe");
         AddNav("profiles", "Profiles", "profiles");
         AddNav("test", "Input tester", "pulse");
         AddNav("settings", "Settings", "settings", true);
@@ -55,7 +56,8 @@ internal sealed partial class ControllerWindow : Shell
         if (!_preview)
         {
             PollEnvironment();
-            _host = new ControllerHost(PlanForWindow(), () => ExternalTransport.Open(_snapshot.Source));
+            var window = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+            _host = new ControllerHost(PlanForWindow(), () => ExternalTransport.Open(_snapshot.Source, window));
             _host.Requested += command => Dispatcher.InvokeAsync(() => Handle(command));
             _ui.Tick += (_, _) => RenderLive(_host.Live);
             _save.Tick += (_, _) => SaveNow();
@@ -78,7 +80,7 @@ internal sealed partial class ControllerWindow : Shell
         var body = page switch
         {
             "home" => Home(), "mapping" => Mapping(), "sticks" => Sticks(), "pads" => Pads(),
-            "profiles" => Profiles(), "test" => Tester(), "settings" => Settings(),
+            "profiles" => Profiles(), "test" => Tester(), "settings" => Settings(), "feel" => Feel(),
             _ => throw new ArgumentOutOfRangeException(nameof(page))
         };
         _status?.Invoke();
@@ -128,14 +130,27 @@ internal sealed partial class ControllerWindow : Shell
         if (!update && now - _lastPublish < 600) return;
         _lastPublish = now;
         _status?.Invoke();
-        ProfileText?.Invoke(_config.Paused ? "Paused" : _handoff ? "Steam Input" : Effective.Name);
+        PublishProfile();
         StatusText?.Invoke("SDC · " + (_config.Paused ? "Paused" : _handoff ? "Steam Input" :
             _host?.Live.Connected == true ? Effective.Name + " · " + Labels.Describe(Effective.Output) : "Waiting for " + _config.Source.Name));
     }
 
     internal static bool IsWindowsShell(string? executable) => executable?.ToLowerInvariant() is
         "explorer.exe" or "shellexperiencehost.exe" or "startmenuexperiencehost.exe" or "searchhost.exe"
-        or "searchapp.exe" or "systemsettings.exe" or "taskmgr.exe";
+        or "searchapp.exe" or "systemsettings.exe" or "taskmgr.exe" or "control.exe" or "textinputhost.exe"
+        or "widgets.exe";
+
+    private void PublishProfile() => ProfileText?.Invoke(_config.Paused ? "Paused" : _handoff ? "Steam Input" : Effective.Name,
+        _config.Paused || _handoff || Effective.Output == OutputKind.SteamInput ? null : Effective.Rumble);
+
+    public void AdjustHaptics(int delta)
+    {
+        if (_config.Paused || _handoff || Effective.Output == OutputKind.SteamInput) return;
+        Effective.Rumble = Math.Clamp(Effective.Rumble + delta, 0, 100);
+        Changed(Page is "feel" or "settings");
+        PublishProfile();
+        if (Effective.Rumble > 0) _host?.TestRumble();
+    }
 
     private Plan PlanForWindow()
     {
@@ -144,7 +159,7 @@ internal sealed partial class ControllerWindow : Shell
             ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
             : _manager || (_shell && _snapshot.DesktopOnShell && (effective.Virtual || effective.ViceKeys)) ? FocusMode.Settings : FocusMode.Game;
         return new Plan(effective, _snapshot.Source.External ? _snapshot.ExternalZero : _snapshot.Zero, _drivers,
-            _snapshot.Paused, _handoff, focus);
+            _snapshot.Paused, _handoff, focus, _snapshot.Pointer);
     }
 
     private void ApplyPlan()

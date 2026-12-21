@@ -119,7 +119,7 @@ internal sealed partial class ControllerWindow
             if (output == Profile.Output) btn.Background = ColorOf("Tint");
             body.Children.Add(btn.MarginOf(0, 0, 0, 4));
         }
-        body.Children.Add(Note("PS2 and PS3 modes use SDC DirectInput devices. They need USB/IP, as does PS5. Adaptive resistance and audio haptics aren’t available on the Deck.").MarginOf(0, 12));
+        body.Children.Add(Note("PS2 and PS3 use DirectInput. They need USB/IP, as does PS5. SDC converts supported game effects to vibration. Deck triggers have no adaptive resistance.").MarginOf(0, 12));
         Sheet("Controller output", body, 514);
     }
 

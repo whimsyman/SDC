@@ -28,6 +28,25 @@ FIRST RUN
    Steam Input in the individual game's controller properties for SDC.
    Some games support Xbox input only. Avoid running two Deck mappers.
 
+MOUSE AND HAPTICS
+
+Open SDC > Mouse & haptics > Pointer. Try Balanced or Steady. To tune your
+own Deck, choose Measure jitter, rest a thumb lightly on the right pad and
+leave the right stick centered. Apply the suggestions once the bar fills.
+Touch the left stick in Desktop to slow the pointer for small targets.
+Tap to click and reverse scrolling are optional.
+
+Open Haptics and try Test left, Test right and Test both. Check master and
+side strength for this profile. If the meters move but the Deck is silent,
+try Use pulses for vibration. Use motor taps can help with quiet clicks.
+The three-dot overlay changes Haptics in 5% steps with left and right.
+
+Game feedback depends on the game and output mode. Check the last game
+signal in Haptics. Local feedback can add clicks, button taps and scroll
+ticks when the game sends nothing. Steam Input handles its own feedback.
+For external gamepads, Allow vibration requires a compatible wired Sony
+DualShock 3 or an adapter that supports Windows force feedback.
+
 VICE CITY
 
 Open SDC > Profiles > Vice City before starting the game.

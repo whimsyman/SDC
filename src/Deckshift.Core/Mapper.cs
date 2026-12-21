@@ -8,17 +8,21 @@ public sealed class Mapper
     public bool Driving { get; private set; }
     public Mapper(bool driving = false) => Driving = driving;
     private DeckButton _previous, _consumed;
-    private Vector2 _lastPadL, _lastPadR, _fraction, _motion;
-    private float _scroll, _tap;
-    private bool _chord, _wasSteaming;
+    private static readonly PointerSettings Defaults = new();
+    private readonly PointerMotion _pointer = new();
+    private Vector2 _motion, _gyroMouse;
+    private float _tap;
+    private bool _chord, _wasSteaming, _precise;
     private MappedFrame _frame;
     private float _dt;
 
-    public MappedFrame Map(in DeckState state, Profile p, float seconds)
+    public MappedFrame Map(in DeckState state, Profile p, float seconds, PointerSettings? pointer = null)
     {
         _frame = default;
+        _gyroMouse = default;
+        _precise = false;
         _dt = Math.Clamp(seconds, .0005f, .03f);
-        var active = Tuning.WithThresholds(state, p);
+        var active = Tuning.WithThresholds(state, p, _previous);
         bool steam = p.SteamShortcuts && state.Has(DeckButton.Steam);
         if (steam)
         {
@@ -34,9 +38,6 @@ public sealed class Mapper
             if ((active & DeckButton.Right) != 0) Press(ActionId.Enter, false);
             if ((active & DeckButton.Left) != 0) Press(ActionId.Escape, false);
             if ((active & DeckButton.Down) != 0) Press(ActionId.Tab, false);
-            if (state.Has(DeckButton.RightPadTouch) && _wasSteaming && (_previous & DeckButton.RightPadTouch) != 0)
-                Mouse(state.RightPad - _lastPadR, 670);
-            Mouse(Tuning.Stick(state.RightStick, p.RightStick), 1050 * _dt);
         }
         else
         {
@@ -106,14 +107,9 @@ public sealed class Mapper
         _frame.RightStick = Tuning.Constrain(_frame.RightStick);
         if (_frame.Has(PadButtons.Up | PadButtons.Down)) _frame.Buttons &= ~(PadButtons.Up | PadButtons.Down);
         if (_frame.Has(PadButtons.Left | PadButtons.Right)) _frame.Buttons &= ~(PadButtons.Left | PadButtons.Right);
-        _frame.MouseX = (int)_fraction.X;
-        _frame.MouseY = (int)_fraction.Y;
-        _fraction -= new Vector2(_frame.MouseX, _frame.MouseY);
-        _frame.Wheel += (int)_scroll;
-        _scroll -= (int)_scroll;
+        _pointer.Step(state, p, pointer ?? Defaults, active, _consumed, steam, seconds, _gyroMouse, _precise, ref _frame);
 
         _previous = active;
-        _lastPadL = state.LeftPad; _lastPadR = state.RightPad;
         _wasSteaming = steam;
         return _frame;
     }
@@ -149,6 +145,7 @@ public sealed class Mapper
             case ActionId.MiddleClick: _frame.Keys.Add(4); break;
             case ActionId.Mouse4: _frame.Keys.Add(5); break;
             case ActionId.Mouse5: _frame.Keys.Add(6); break;
+            case ActionId.Precision: _precise = true; break;
             case ActionId.EnterVehicle: _frame.Keys.Add(0x46); break;
         }
         if (!first) return;
@@ -165,8 +162,6 @@ public sealed class Mapper
         }
     }
 
-    private void Mouse(Vector2 delta, float scale) => _fraction += new Vector2(delta.X, -delta.Y) * scale;
-
     private void Stick(Vector2 raw, StickSettings settings)
     {
         var direction = Tuning.Stick(raw, settings);
@@ -174,7 +169,6 @@ public sealed class Mapper
         {
             case StickMode.LeftStick: _frame.LeftStick += direction; break;
             case StickMode.RightStick: _frame.RightStick += direction; break;
-            case StickMode.Mouse: Mouse(direction, (300 + 1050 * direction.Length()) * _dt); break;
             case StickMode.DPad: Directions(direction); break;
             case StickMode.Wasd:
                 if (_frame.Driving) direction.Y = 0;
@@ -200,13 +194,10 @@ public sealed class Mapper
         var touch = left ? DeckButton.LeftPadTouch : DeckButton.RightPadTouch;
         if ((touch & active & ~_consumed) == 0) return;
         var settings = left ? profile.LeftPad : profile.RightPad;
-        var delta = (_previous & touch) == 0 ? Vector2.Zero : position - (left ? _lastPadL : _lastPadR);
-        if (settings.InvertY) { delta.Y *= -1; position.Y *= -1; }
+        if (settings.InvertY) position.Y *= -1;
         float gain = settings.Sensitivity / 100f;
         switch (profile.EffectivePad(left))
         {
-            case PadMode.Mouse: Mouse(delta, 670 * gain); break;
-            case PadMode.Scroll: _scroll += delta.Y * 9 * gain; break;
             case PadMode.LeftStick: _frame.LeftStick += position * gain; break;
             case PadMode.RightStick: _frame.RightStick += position * gain; break;
             case PadMode.DPad: Directions(position * gain); break;
@@ -231,7 +222,7 @@ public sealed class Mapper
         if (velocity.Length() < s.Threshold / 10f) velocity = default;
         _motion = Vector2.Lerp(_motion, velocity, 1 - MathF.Pow(s.Smoothing / 100f, _dt * 250));
         float gain = s.Sensitivity / 100f;
-        if (s.Mode == GyroMode.Mouse) Mouse(_motion, gain * 18 * _dt);
+        if (s.Mode == GyroMode.Mouse) _gyroMouse = _motion * (gain * 18 * _dt);
         else _frame.RightStick += _motion * (gain / 140);
     }
 }

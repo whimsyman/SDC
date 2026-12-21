@@ -38,6 +38,7 @@ internal sealed class ManagerState : IDisposable
     public ManagerSettings Settings { get; }
     public SystemReadings Current { get; private set; } = new();
     public string? Profile { get; private set; }
+    public int? Haptics { get; private set; }
     public event Action? Updated;
     public event Action<string>? Error;
     public event Action<string>? Notice;
@@ -61,6 +62,7 @@ internal sealed class ManagerState : IDisposable
         Model = model;
         Current = sample;
         Profile = activeProfile;
+        Haptics = activeProfile == null ? null : 80;
     }
 
     public void Changed()
@@ -88,7 +90,8 @@ internal sealed class ManagerState : IDisposable
             if (_disposed || revision != _revision) return;
             if (_writing || _displayPending) result = result with { Brightness = Current.Brightness };
             Current = result;
-            Profile = ProfileStatus.Current();
+            Profile = ProfileStatus.Current(out var level);
+            Haptics = level;
             Record(CpuHistory, Current.Cpu); Record(RamHistory, Current.Memory);
             Updated?.Invoke();
         }

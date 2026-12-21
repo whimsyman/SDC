@@ -54,6 +54,9 @@ public struct MappedFrame
     public Vector3 Gyro, Accel;
     public HeldKeys Keys;
     public int MouseX, MouseY, Wheel;
+    public PointerSource Pointer;
+    public DeckButton Tap;
+    public bool Precision;
     public Command Commands;
     public readonly bool Has(PadButtons mask) => (Buttons & mask) == mask;
 }
@@ -66,11 +69,12 @@ public static class Tuning
         return settings.HairTrigger && linear > 0 ? 1 : linear;
     }
 
-    public static Vector2 Stick(Vector2 raw, StickSettings settings)
+    public static Vector2 Stick(Vector2 raw, StickSettings settings, int minimumDeadzone = 0)
     {
         var length = raw.Length();
-        if (length * 100 <= settings.Deadzone) return Vector2.Zero;
-        float unit = Math.Clamp((length * 100 - settings.Deadzone) / (settings.Outer - settings.Deadzone), 0, 1);
+        int deadzone = Math.Max(settings.Deadzone, minimumDeadzone);
+        if (length * 100 <= deadzone) return Vector2.Zero;
+        float unit = Math.Clamp((length * 100 - deadzone) / (settings.Outer - deadzone), 0, 1);
         unit = settings.Curve switch
         {
             Curve.Precise => unit * unit,
@@ -90,15 +94,20 @@ public static class Tuning
     public static sbyte PsAxis(float value) => (sbyte)Math.Clamp(MathF.Round(value * (value < 0 ? 128 : 127)), -128, 127);
     public static byte Byte(float value) => (byte)Math.Clamp(MathF.Round(value * 255), 0, 255);
 
-    public static DeckButton WithThresholds(in DeckState state, Profile p)
+    public static DeckButton WithThresholds(in DeckState state, Profile p, DeckButton previous = DeckButton.None)
     {
+        // Separate press and release thresholds keep a held trigger from double-clicking.
+        float At(DeckButton button, int percent, int margin) =>
+            (previous & button) == 0 ? percent : Math.Max(percent / 2f, percent - margin);
         DeckButton active = state.Buttons;
-        active = Set(active, DeckButton.L2, Trigger(state.LeftTrigger, p.LeftTrigger) * 100 >= p.LeftTrigger.Press);
-        active = Set(active, DeckButton.R2, Trigger(state.RightTrigger, p.RightTrigger) * 100 >= p.RightTrigger.Press);
+        active = Set(active, DeckButton.L2, Trigger(state.LeftTrigger, p.LeftTrigger) * 100 >= At(DeckButton.L2, p.LeftTrigger.Press, 4));
+        active = Set(active, DeckButton.R2, Trigger(state.RightTrigger, p.RightTrigger) * 100 >= At(DeckButton.R2, p.RightTrigger.Press, 4));
         if (p.LeftPad.ClickPressure != 0)
-            active = Set(active, DeckButton.LeftPadClick, state.Has(DeckButton.LeftPadTouch) && state.LeftPressure * 100 >= p.LeftPad.ClickPressure);
+            active = Set(active, DeckButton.LeftPadClick, state.Has(DeckButton.LeftPadTouch) &&
+                state.LeftPressure * 100 >= At(DeckButton.LeftPadClick, p.LeftPad.ClickPressure, 3));
         if (p.RightPad.ClickPressure != 0)
-            active = Set(active, DeckButton.RightPadClick, state.Has(DeckButton.RightPadTouch) && state.RightPressure * 100 >= p.RightPad.ClickPressure);
+            active = Set(active, DeckButton.RightPadClick, state.Has(DeckButton.RightPadTouch) &&
+                state.RightPressure * 100 >= At(DeckButton.RightPadClick, p.RightPad.ClickPressure, 3));
         return active;
     }
 

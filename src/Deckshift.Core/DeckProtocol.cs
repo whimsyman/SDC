@@ -81,6 +81,8 @@ public static class DeckProtocol
     // Preserve click pressure settings so hardware pad click bits are still usable.
     public static byte[] ClearDesktopButtons() => Feature(0x81);
     public static byte[] DisableDesktopMouse() => Feature(0x87, 9, 24, 0, 0, 7, 7, 0, 8, 7, 0);
+    // Volatile SET_SETTINGS only. Never save to flash or disable the firmware watchdog.
+    public static byte[] EnableHaptics() => Feature(0x87, 3, 70, 1, 0);
     public static byte[] RestoreDesktopButtons() => Feature(0x85);
     public static byte[] RestoreDesktopSettings() => Feature(0x8E);
 
@@ -93,4 +95,17 @@ public static class DeckProtocol
 
     public static byte[] Rumble(ushort left, ushort right) =>
         Feature(0xEB, 9, 0, 0, 0, (byte)left, (byte)(left >> 8), (byte)right, (byte)(right >> 8), 2, 0);
+
+    public static byte[] Pulse(HapticSide side, byte level, bool tick = false, bool burst = false)
+    {
+        if (level == 0) throw new ArgumentOutOfRangeException(nameof(level));
+        // The legacy pulse command reverses the side IDs. Durations are microseconds.
+        byte pad = side switch { HapticSide.Left => 1, HapticSide.Right => 0, HapticSide.Both => 2,
+            _ => throw new ArgumentOutOfRangeException(nameof(side)) };
+        int on = (tick ? 310 : 510) + level * 2;
+        int off = tick ? 1150 : 1420;
+        int gain = -23 + (level * 27 + 127) / 255;
+        return Feature(0x8F, 8, pad, (byte)on, (byte)(on >> 8), (byte)off, (byte)(off >> 8),
+            (byte)(burst ? 17 : tick ? 2 : 4), 0, unchecked((byte)gain));
+    }
 }

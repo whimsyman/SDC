@@ -31,6 +31,7 @@ internal static class Labels
             ActionId.None => "Unassigned", ActionId.Overlay => "Quick settings", ActionId.Keyboard => "On-screen keyboard",
             ActionId.GameBar => "Xbox Game Bar", ActionId.ShowController => "Open SDC",
             ActionId.EnterVehicle => "Enter / exit car (F)", ActionId.ToggleDriving => "Switch driving mode",
+            ActionId.Precision => "Hold for precision",
             ActionId.SwitchProfile => "Next profile", ActionId.PadClick => "Touchpad click",
             ActionId.Mic => "Mic button", ActionId.PrimaryClick => "Left click", ActionId.SecondaryClick => "Right click",
             ActionId.MiddleClick => "Middle click", ActionId.ScrollUp => "Scroll up", ActionId.ScrollDown => "Scroll down",
@@ -48,7 +49,7 @@ internal static class Labels
         return action switch
         {
             ActionId.None => name, <= ActionId.Mic => "Gamepad  ·  " + name,
-            <= ActionId.ScrollDown => "Mouse  ·  " + name, < ActionId.Backspace => "Shortcut  ·  " + name,
+            <= ActionId.ScrollDown or ActionId.Precision => "Mouse  ·  " + name, < ActionId.Backspace => "Shortcut  ·  " + name,
             _ => "Keyboard  ·  " + name
         };
     }

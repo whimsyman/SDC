@@ -10,7 +10,7 @@ public enum Signal
 {
     ShowController, ShowManager, TogglePanel, OpenDrivers, NextProfile, TogglePause,
     PanelUp, PanelDown, PanelLeft, PanelRight, PanelAccept, PanelBack, ControllerSetup, PreviousProfile,
-    QuitController, QuitManager, EditOverlay
+    QuitController, QuitManager, EditOverlay, OpenHaptics, HapticsDown, HapticsUp
 }
 
 public static class Suite
@@ -55,6 +55,7 @@ public static class Suite
         if (Send(signal)) return;
         if (signal is Signal.QuitController or Signal.QuitManager) return;
         var app = signal is Signal.ShowController or Signal.ControllerSetup or Signal.NextProfile or Signal.PreviousProfile or Signal.TogglePause or Signal.EditOverlay
+            or Signal.OpenHaptics or Signal.HapticsDown or Signal.HapticsUp
             ? Controller : Manager;
         if (!File.Exists(Executable(app)))
             throw new FileNotFoundException($"Keep both apps together. {app}.exe is missing.");

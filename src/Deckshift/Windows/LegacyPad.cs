@@ -11,6 +11,7 @@ internal sealed class LegacyPad : IVirtualPad
 {
     private const string BusId = "1-1";
     private readonly LegacyReport _pad;
+    private readonly LegacyEffects _effects = new();
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stopped = new();
     private readonly byte[] _report;
@@ -20,7 +21,12 @@ internal sealed class LegacyPad : IVirtualPad
     private volatile string? _failure;
     private bool _disposed;
     public string Backend => "DirectInput · USB/IP";
-    public int Motors => 0;
+    public int Motors => ReadFeedback(Environment.TickCount64).Levels.Packed;
+    public GameFeedback ReadFeedback(long now)
+    {
+        lock (_sync) return new(_effects.Read(now, ReadUInt16LittleEndian(_report)), HapticSource.DirectInput);
+    }
+    public void ClearFeedback() { lock (_sync) _effects.Stop(); }
     internal int Port { get; }
 
     public LegacyPad(OutputKind kind, bool attach = true)
@@ -89,7 +95,7 @@ internal sealed class LegacyPad : IVirtualPad
                 throw new InvalidDataException("Invalid local USB/IP import.");
             stream.Write(ImportResponse());
             stream.ReadTimeout = Timeout.Infinite;
-            var response = new byte[48 + 256];
+            var response = new byte[48 + 4096];
             var discard = new byte[4096];
             while (!_stopped.IsCancellationRequested)
             {
@@ -146,12 +152,15 @@ internal sealed class LegacyPad : IVirtualPad
         var data = response[48..];
         int size = -1;
         if (endpoint == 0)
-            size = Control(header[40..], data);
+            size = Control(header[40..], data, direction == 0 ? discard.AsSpan(0, length) : default);
+        else if (endpoint == 2 && direction == 0)
+            size = WriteEffect(discard.AsSpan(0, length));
         else if (endpoint == 1 && direction == 1)
         {
             // Wake on change for low latency. Pace idle reads so they can't spin a CPU core.
             _changed.WaitOne(12);
-            size = Input(data);
+            lock (_sync)
+                size = _effects.StateReport(data) ? 3 : Input(data);
         }
         if (size < 0)
         {
@@ -165,11 +174,17 @@ internal sealed class LegacyPad : IVirtualPad
 
     private int Input(Span<byte> data)
     {
-        lock (_sync) _report.CopyTo(data);
-        return _report.Length;
+        data[0] = 1;
+        lock (_sync) _report.CopyTo(data[1..]);
+        return _report.Length + 1;
     }
 
-    private int Control(ReadOnlySpan<byte> setup, Span<byte> data)
+    private int WriteEffect(ReadOnlySpan<byte> report)
+    {
+        lock (_sync) return _effects.Write(report, Environment.TickCount64) ? 0 : -1;
+    }
+
+    private int Control(ReadOnlySpan<byte> setup, Span<byte> data, ReadOnlySpan<byte> payload)
     {
         int code = ReadUInt16BigEndian(setup);
         switch (code)
@@ -182,9 +197,16 @@ internal sealed class LegacyPad : IVirtualPad
             case 0x8000: case 0x8100: case 0x8200: data[0] = data[1] = 0; return 2;
             case 0x8008: case 0xa103: data[0] = 1; return 1;
             case 0x810a: case 0xa102: data[0] = 0; return 1;
-            case 0xa101: return Input(data);
+            case 0xa101:
+                lock (_sync)
+                {
+                    if (setup[3] == 3) return _effects.Feature(setup[2], data);
+                    if (setup[2] == LegacyEffects.State) return _effects.StateReport(data, true) ? 3 : -1;
+                    return Input(data);
+                }
+            case 0x2109: return WriteEffect(payload);
             case 0x0005: case 0x0009: case 0x010b: case 0x0201:
-            case 0x2109: case 0x210a: case 0x210b: return 0;
+            case 0x210a: case 0x210b: return 0;
             default: return -1;
         }
     }
