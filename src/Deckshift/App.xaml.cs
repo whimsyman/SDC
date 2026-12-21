@@ -50,7 +50,9 @@ public partial class App : Application
         _tray = new Tray("SDC", _controller.Reveal, ExitApp,
             ("Quick settings", () => _controller.Try(() => Suite.Request(Signal.TogglePanel))),
             ("Next profile", _controller.NextProfile),
-            ("Pause / resume", _controller.TogglePause));
+            ("Pause / resume", _controller.TogglePause),
+            ("App updates", _controller.OpenUpdates));
+        _controller.StartUpdates(_tray, Signal.QuitManager);
         _controller.SentToTray += () => _tray.Hidden("SDC");
         _controller.StatusText += _tray.Update;
         _summary = new ProfileStatus();
@@ -101,10 +103,11 @@ public partial class App : Application
         SystemEvents.PowerModeChanged -= PowerChanged;
         SystemEvents.SessionSwitch -= SessionChanged;
         _controller?.Stop();
-        _controller = null;
         _tray?.Dispose();
         _summary?.Dispose();
         _instance?.Dispose();
+        _controller?.StopUpdates();
+        _controller = null;
         base.OnExit(e);
     }
 }

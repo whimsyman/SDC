@@ -6,7 +6,8 @@ internal sealed partial class ControllerWindow
 {
     private FrameworkElement Profiles()
     {
-        Header(Head("Profiles", 29), Row(Btn("Import", Import, "download", ghost: true).MarginOf(0, 0, 8),
+        Header(Head("Profiles", 29), Row(Btn("Vice City", ViceCityDialog, "game").MarginOf(0, 0, 8),
+            Btn("Import", Import, "download", ghost: true).MarginOf(0, 0, 8),
             Btn("New profile", NewProfile, "plus", true)));
         var list = Stack(Card(Setting("Switch profiles for games",
             "Use the linked profile while a game is in front. Return to your selected profile afterward.",
@@ -74,6 +75,8 @@ internal sealed partial class ControllerWindow
         var templates = Profile.Presets();
         templates.Insert(1, new Profile { Output = OutputKind.DualShock4, Name = "PS4" });
         templates.Insert(2, new Profile { Output = OutputKind.DualSense, Name = "PS5" });
+        templates.Insert(1, new Profile { Output = OutputKind.PlayStation3, Name = "PS3 · DirectInput" });
+        templates.Insert(1, new Profile { Output = OutputKind.PlayStation2, Name = "PS2 · DirectInput" });
         Choose("Start from a layout", templates.Select(p => (p, p.Name)), templates[0],
             p => NameDialog("New profile", UniqueName(p.Name), n => AddProfile(p, n)));
     }
@@ -139,7 +142,8 @@ internal sealed partial class ControllerWindow
             Divider(12),
             Setting("Steam button shortcuts", "Hold Steam with X for the keyboard, R1 for a screenshot, or the right pad and triggers for mouse controls.",
                 Switch("Steam button shortcuts", Profile.SteamShortcuts, on => { Profile.SteamShortcuts = on; Changed(); })));
-        return Stack(Card(Stack(Head("Windows"), Divider(14),
+        return Stack(UpdateCard().MarginOf(0, 0, 0, 16), Card(Stack(Head("Windows"), Divider(14),
+            Setting("Input device", _config.Source.Name, Btn("Choose input", InputDialog, "game")), Divider(),
             Setting("Launch SDC at sign-in", "Start quietly in the system tray for this account.", launch), Divider(),
             Setting("Close to tray", "Keep controller output running when the window closes.",
                 Switch("Close to tray", _config.CloseToTray, on => { _config.CloseToTray = on; Changed(); })), Divider(),
@@ -158,7 +162,7 @@ internal sealed partial class ControllerWindow
             )).MarginOf(0, 16),
             Card(Setting("Desktop controls", "Right pad or right stick moves the pointer. R2 and right pad click select. L2 and left pad click open context menus. Swipe the left pad to scroll. Use A to select, B to close, Y for Tab and X for the keyboard.",
                 Btn("Select Desktop", () => { SwitchOutput(OutputKind.KeyboardMouse); Navigate("home"); }, "keyboard"))).MarginOf(0, 16),
-            Card(Setting("SDC 1.0.0", "Local profiles and diagnostic logs.",
+            Card(Setting("SDC " + ReleaseVersion.Current, "Local profiles and diagnostic logs.",
                 Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
                     Btn("Exit SDC", _exit, "exit", ghost:true).MarginOf(10)))).MarginOf(0, 16));
     }

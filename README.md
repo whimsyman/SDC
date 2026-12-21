@@ -1,17 +1,19 @@
 # SDC and Deck Manager for Windows
 
-**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.0.0/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.0.0/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.0.0)
+**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.1.0/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.1.0/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.1.0)
 
 **One installer sets up both apps** for Steam Deck LCD and OLED running Windows x64. Each app can start in the tray at sign-in. Both startup options are checked by default. Choose the device drivers separately in Deck Manager.
 
 | App | What it does |
 | --- | --- |
-| **SDC** | Remap the built-in controls, assign profiles to games and switch between Xbox 360, PS4, PS5, desktop controls and Steam Input. |
+| **SDC** | Remap the Deck or a compatible wired controller. Choose Xbox 360, PS2, PS3, PS4, PS5, desktop controls or Steam Input. Includes Vice City presets. |
 | **Deck Manager** | Install Valve drivers, adjust volume, brightness and power, and open quick settings with **•••** or **Ctrl + Alt + D**. Custom cooling uses an optional provider. |
 
-This independent, unsigned test build was tested on a Windows PC with simulated Deck input. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
+**Upgrading from v1.0.0?** Exit both tray apps and run the new installer once. Starting with v1.1.0, both apps share [automatic release downloads](#app-updates). Your existing profiles stay in place.
 
-![SDC controller overview with the Xbox, PS4 and PS5 output switch](docs/screens/sdc.png)
+This independent, unsigned preview was tested on a Windows PC with simulated Deck input and live Windows DirectInput devices. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
+
+![SDC overview with Xbox and PS2 through PS5 output modes](docs/screens/sdc.png)
 
 <details>
 <summary>Preview Deck Manager and quick settings with sample readings</summary>
@@ -26,13 +28,67 @@ This independent, unsigned test build was tested on a Windows PC with simulated 
 
 1. On the Deck, run **SDC-Setup-x64.exe** once. It installs SDC and Deck Manager for your Windows account. Use the included checksums to check for file changes. Keep Windows security enabled.
 2. Open **Deck Manager → Deck drivers**. Review the detected hardware. Select **Install** for missing or older packages. Save work, connect AC power, approve each Windows or vendor prompt, and restart after setup. Use **Refresh** to check versions. Windows may keep an existing driver.
-3. Open **Deck Manager → Gamepad drivers**. For Xbox 360, PS4 and PS5 modes, select **Set up** for USB/IP. Review the signed third-party installer before continuing. Restart if prompted. The **Desktop** and **Steam Input** profiles work without this driver.
-4. Open **SDC → Overview**. Select **Standard** and **Xbox 360** for the first test. Check the physical controls in **Input tester**. Then open **Game Controllers** and select a device's properties to test the virtual output while that window has focus.
+3. Open **Deck Manager → Gamepad drivers**. For all five gamepad modes, select **Set up** for USB/IP. Review the signed third-party installer before continuing. Keep its default folder for PS2 and PS3. Restart if prompted. Desktop, Vice City PC keys and Steam Input work without this driver.
+4. Open **SDC → Overview**. Select **Standard** and **Xbox** for the first test. Check the physical controls in **Input tester**. Then open **Game Controllers** and select a device's properties to test the virtual output while that window has focus.
 5. Choose an output before starting a game. Reopen the game if it only discovers controllers at launch. In Steam, check **Settings → Controller**. If a game sees the Deck twice, choose the Steam Input profile for Steam's mapping or try disabling Steam Input for that game when using SDC.
 
 The portable ZIP contains both apps and their runtimes. Extract the whole folder before starting either app. Keep SDC.exe, DeckManager.exe, libVIIPER.dll and Drivers together. Turn on both sign-in switches in Deck Manager settings for the portable version. Disable them before deleting or moving the portable folder.
 
-### No Wi-Fi on the Deck
+## Vice City
+
+In **SDC → Profiles → Vice City**, choose a preset **before launching the game**. This selects the profile now and links the game's executable. If a link is already in use, SDC asks before moving it. Use **Profiles → Edit** for a renamed executable. Reopen games that only check for controllers at launch.
+
+| Edition and preset | Game settings and controls |
+| --- | --- |
+| Original PC · PS2 | Choose Joypad under Controller Setup. SDC exposes two sticks, a POV hat, 13 buttons and digital L2/R2. |
+| Original PC · PS3 | Choose Joypad. Adds separate analog L2/R2 axes alongside the digital buttons. Check the right stick in Redefine Controls. |
+| Original PC · PC keys | Choose Standard controls and the default keyboard and mouse bindings. Use this option if the game misses the pad or a second controller causes duplicate input. |
+| Definitive Edition | Uses Xbox 360 output for XInput. Choose the classic layout in the game if offered. |
+
+![SDC game presets for Vice City](docs/screens/vice-city.png)
+
+PS2 and PS3 are **SDC DirectInput gamepads** with classic PlayStation layouts. Windows or Steam may show a generic gamepad name. Games that require a Sony USB identity, console protocols, pressure-sensitive face buttons, Sixaxis motion or native force feedback need other hardware. The classic profiles link [gta-vc.exe](https://steamdb.info/app/12110/config/). The Definitive profile links both [PlayGTAViceCity.exe](https://steamdb.info/app/1546990/config/) and [ViceCity.exe](https://steamdb.info/depot/1546991/).
+
+For the original Joypad layout, the first six buttons are Circle, Cross, Square, Triangle, L2 and R2. Use **Redefine Controls** if your game uses a different order. In the two Joypad presets, L4 sends Escape, R4 sends Enter and the right pad controls the pointer.
+
+The **PC keys** preset adapts the [PS2 controls](https://media.rockstargames.com/rockstargames-newsite/img/manuals/en_us/GTATrilogy_GTAVC_PS2_Manual_M01.pdf) to the [original PC defaults](https://epix.xbox.com/shaXam/0201/59/e3/59e3ea49-2fa0-4db0-9189-5852d34fc22e.PDF?v=1). Edit each layout in **Button mapping → On foot / Driving**.
+
+| Deck / PlayStation | On foot | Driving |
+| --- | --- | --- |
+| A / Cross | Sprint | Accelerate |
+| B / Circle | Fire | Drive-by |
+| X / Square | Jump | Brake or reverse |
+| Y / Triangle | Enter vehicle | Exit vehicle |
+| L2 / R2 | Cycle weapons | Look left / right |
+| L1 / R1 | Action / aim | Radio / handbrake |
+| L3 / R3 | Crouch / look behind | Horn / sub-mission |
+| View / Menu | Camera / pause | Camera / pause |
+
+Y switches the layout locally. SDC does not read game memory. Press **R5** to correct the mode after a failed entry, cutscene or forced exit. The left stick moves or steers, the right stick and right pad control the camera, and the D-pad sends arrow keys on foot or vehicle keypad controls while driving.
+
+### Physical PS2 and PS3 controllers
+
+Use **Overview → Input → Scan USB pads** and select one compatible HID device. A wired PS2 controller needs a USB adapter in analog mode. Match the first four buttons in Windows Game Controllers to the Triangle-first, Square-first or Circle-first layout. Swap right stick axes if necessary. For a wired DualShock 3 that exposes native reports, try **DualShock 3 · USB**. For a driver exposing the 17-button layout, choose **PS3 · Windows HID**. Check the result in **Input tester**. Hold Select and press Circle to leave the tester.
+
+Select + Start opens quick settings. Select + L3 corrects driving mode. External input is read-only and uses separate calibration. SDC remembers a local identifier for the selected USB device. Scan again after changing ports. Return to **Input → Use Deck** to restore built-in input. Bluetooth pairing, adapter-specific drivers and external vibration are outside this feature. Physical adapters and DualShock 3 hardware still need hands-on testing. Input references include [SDL's PS3 implementation](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_ps3.c) and the [SDL controller database](https://github.com/mdqinc/SDL_GameControllerDB).
+
+## App updates
+
+**Settings → App updates** is shared by both apps. Checks start about 15 seconds after launch and repeat every 30 minutes while either app runs. **Check now** checks immediately, even when automatic downloads are off. Prereleases are included by default. Turn off **Include prereleases** to follow stable releases only.
+
+The apps use the [public GitHub releases API](https://docs.github.com/en/rest/releases/releases#list-releases) for [whimsyman/SDC](https://github.com/whimsyman/SDC/releases). Only a newer, published version with the matching Windows asset is eligible. SDC verifies the size and [GitHub SHA-256 digest](https://docs.github.com/en/rest/releases/assets) and shares the download in %LOCALAPPDATA%\Deckshift\Updates. These checks detect file changes. The publisher is still responsible for the release contents.
+
+- **Installed copies** download SDC-Setup-x64.exe. Save your game, choose **Install update**, and confirm. SDC verifies the installer again, closes both apps and opens setup. Finish driver installations before updating.
+- **Portable copies** download SDC-Portable-x64.zip. Select **Show ZIP**, exit both apps and extract the entire ZIP into a new folder. Keep Portable.txt with the applications. Re-enable startup from the new folder if you move the apps.
+- The app never runs downloaded updates or driver installers without a user action. If GitHub is unavailable or an asset is incomplete, the current version keeps running.
+
+### Publishing the next update
+
+1. Increase the three-part Version in **Directory.Build.props** (for example, 1.1.1). Build and test using the commands below. This value controls both app versions and the installer.
+2. Create a GitHub release on **whimsyman/SDC** using the matching higher tag, such as **v1.1.1**. Attach the four files from dist with their exact names. They are **SDC-Setup-x64.exe**, **SDC-Portable-x64.zip**, **SDC-Source.zip** and **SHA256SUMS.txt**.
+3. Publish the release. A commit, bare tag or draft won’t trigger downloads. Use **Settings → Check now** in an older updater-enabled build to test. A prerelease promoted to stable at the same version does not reinstall.
+
+## No Wi-Fi on the Deck
 
 On another Windows PC open Deck Manager, choose **Deck drivers**, select LCD or OLED, then use **Download all** and select a USB folder. Copy the app installer there as well. On the Deck choose **Use folder**, select the folder containing the ZIPs, then review the install list. The manager checks each archive's size and SHA-256 before extraction. Verified existing files are reused. Files that are missing are downloaded from Valve. Remove or move a corrupted ZIP before retrying.
 
@@ -66,7 +122,7 @@ The **Steam Input** profile hands control back to Steam. The optional automatic 
 
 - Press a control in the drawing or use **Button mapping** to remap buttons, rear grips, pad clicks, capacitive touches and shortcuts. Use **Rear view** for shoulders, triggers and grip buttons.
 - **Sticks & triggers** configures response curves, inner and outer limits, anti-deadzone, sensitivity, axis inversion and hair triggers. Calibrate on a steady surface in **Input tester**.
-- **Trackpads & gyro** configures touch, scroll, mouse, sticks, directional pad and motion aiming. PS layouts split a single virtual touch surface across both pads. Set one pad to Off for full-width touch on the other. Native motion and remapped aiming can both affect games that support gyro.
+- **Trackpads & gyro** configures touch, scroll, mouse, sticks, directional pad and motion aiming. PS4 and PS5 layouts split a single virtual touch surface across both pads. Set one pad to Off for full-width touch on the other. Native motion and remapped aiming can both affect games that support gyro.
 - **Profiles → Edit** links layouts to foreground executable names. A manual profile change temporarily overrides the current game link. Profile import creates a new copy and clears game links. Review keyboard bindings before using shared profiles.
 - **Xbox 360** provides XInput. **PS4** and **PS5** use compatible USB identities and reports for supporting games. Games may only accept Xbox input or show different button prompts. DualSense adaptive trigger resistance and audio-based haptics are unavailable on Deck hardware. Rumble depends on game feedback. Game anti-cheat or Windows privilege boundaries can restrict virtual devices and [keyboard or pointer events](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput).
 - If a PS device changes the default audio endpoint, select the Deck speakers in Windows Sound settings. **Settings → Reconnect** in SDC releases output, rescans drivers and tries again.
@@ -114,7 +170,9 @@ dotnet test Deckshift.sln -c Release
 dotnet run --project tests/Deckshift.Smoke -c Release -- --native --integration --screens
 ~~~
 
-The native test creates each virtual device with OS attachment turned off. Windows events go to a recording sink. Screens are rendered offscreen. The optional --drivers switch takes a folder of original Valve ZIPs, checks the catalog and extracts every installer into an isolated temporary directory without running it. Both app executables also accept --self-test for hidden startup and resource checks.
+The native test creates the Xbox, PS4 and PS5 devices with OS attachment turned off. Integration tests send PS2 and PS3 reports through a local [USB/IP](https://docs.kernel.org/usb/usbip_protocol.html) test connection. Windows events go to a recording sink. Screens are rendered offscreen. The optional --drivers switch takes a folder of original Valve ZIPs, checks the catalog and extracts every installer into an isolated temporary directory without running it. Both app executables also accept --self-test for hidden startup and resource checks.
+
+Two additional smoke checks are opt-in. **--legacy-devices** temporarily attaches PS2 and PS3 gamepads with the installed USB/IP client, checks DirectInput enumeration and HID input, and disconnects them. Close games before running it. **--update-audit** downloads and verifies both public packages as an older client in a temporary directory without executing them.
 
 On a separate development PC without a Deck connected, tests/Check-Tray.ps1 starts both apps in the tray, checks single-instance behavior and profile publication, then requests clean shutdown. The optional --download smoke test downloads and verifies Valve's AMD codec package without installing it.
 
@@ -124,4 +182,5 @@ On a separate development PC without a Deck connected, tests/Check-Tray.ps1 star
 - Check both tray icons at sign-in. Test left and right click, scrolling, dragging, touch, keyboard and mouse release on focus loss.
 - Use the tester to press X and R3 separately and together. Check every grip, pad, trigger and stick. Calibrate, test rumble, sleep, wake and reconnect.
 - Verify each virtual mode in Game Controllers and Steam. Test one Steam game with native handoff and one non-Steam game with XInput. Check for duplicate input.
+- Try Vice City’s Joypad and PC keys presets on foot and in a vehicle. Verify R5 correction, camera, pause and game switching. Check a physical PS2 adapter and wired PS3 pad separately if available.
 - Test ••• and keyboard toggling in borderless fullscreen. Confirm that closing the overlay releases its navigation keys. Check optional sensors and fan acknowledgement only on supported hardware.

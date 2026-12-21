@@ -6,7 +6,7 @@ using static Deckshift.Desktop.Ui;
 
 namespace Deckshift.Desktop;
 
-public abstract class Shell : Window
+public abstract partial class Shell : Window
 {
     private readonly Grid _layout = new();
     private readonly StackPanel _mainLinks = new(), _utilityLinks = new();

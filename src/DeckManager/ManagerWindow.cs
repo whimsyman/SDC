@@ -85,7 +85,7 @@ internal sealed partial class ManagerWindow : Shell
 
     private FrameworkElement Settings()
     {
-        return Stack(Card(Stack(
+        return Stack(UpdateCard().MarginOf(0, 0, 0, 16), Card(Stack(
             Head("Startup & background"), Divider(14),
             Setting("Launch Deck Manager at sign-in", "Run quietly in the tray for the overlay shortcut.",
                 Switch("Launch Deck Manager at sign-in", Suite.StartsAtLogin(Suite.Manager), v => { Try(() => Suite.StartAtLogin(Suite.Manager, v)); RefreshPage(); })),
@@ -99,7 +99,7 @@ internal sealed partial class ManagerWindow : Shell
                 Divider(), Setting("Power & battery", "Configure Windows battery and sleep options.", SettingsButton("ms-settings:powersleep")),
                 Divider(), Setting("Bluetooth", "Pair headphones, a keyboard or a mouse.", SettingsButton("ms-settings:bluetooth")),
                 Divider(), Setting("Windows Update", "Check Windows for additional device drivers.", SettingsButton("ms-settings:windowsupdate")))).MarginOf(0, 16),
-            Card(Setting("Deck Manager 1.0.0", "Profiles, driver cache and local logs.",
+            Card(Setting("Deck Manager " + ReleaseVersion.Current, "Profiles, driver cache and local logs.",
                 Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
                 Btn("Exit", _exit, "exit", ghost:true).MarginOf(8)))).MarginOf(0,16));
     }

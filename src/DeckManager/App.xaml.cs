@@ -43,7 +43,9 @@ public partial class App : Application
         MainWindow = _manager;
         _tray = new Tray("Deck Manager", _manager.Reveal, ExitApp,
             ("Quick settings", _manager.TogglePanel), ("Stats overlay", _manager.ToggleHud),
-            ("Driver setup", () => _manager.OpenPage("drivers")));
+            ("Driver setup", () => _manager.OpenPage("drivers")),
+            ("App updates", _manager.OpenUpdates));
+        _manager.StartUpdates(_tray, Signal.QuitController);
         _manager.SentToTray += () => _tray.Hidden("Deck Manager");
         _instance.Listen([Signal.ShowManager, Signal.TogglePanel, Signal.OpenDrivers, Signal.PanelUp, Signal.PanelDown,
             Signal.PanelLeft, Signal.PanelRight, Signal.PanelAccept, Signal.PanelBack, Signal.QuitManager], Handle);
@@ -81,8 +83,9 @@ public partial class App : Application
     {
         SystemEvents.SessionSwitch -= SessionChanged;
         _manager?.Stop();
-        _manager = null;
         _tray?.Dispose(); _instance?.Dispose();
+        _manager?.StopUpdates();
+        _manager = null;
         base.OnExit(e);
     }
 }

@@ -41,7 +41,8 @@ internal sealed class ControllerHost : IDisposable
 
     private static IVirtualPad CreatePad(OutputKind mode, DriverProbe drivers)
     {
-        if (mode != OutputKind.DualSense && drivers.ViGEm)
+        if (mode is OutputKind.PlayStation2 or OutputKind.PlayStation3) return new LegacyPad(mode);
+        if (mode is OutputKind.Xbox360 or OutputKind.DualShock4 && drivers.ViGEm)
         {
             try { return new VigemPad(mode); }
             catch (Exception ex) when (drivers.UsbIp) { Suite.Log("ViGEmBus unavailable. Trying USB/IP. " + ex.Message); }
@@ -71,11 +72,13 @@ internal sealed class ControllerHost : IDisposable
             }
             try
             {
+                int scan = Volatile.Read(ref _rescan);
                 using var device = _open();
+                if (Volatile.Read(ref _rescan) != scan) continue;
                 if (device != null)
                 {
                     prior = null;
-                    Session(device, Volatile.Read(ref _rescan));
+                    Session(device, scan);
                     continue;
                 }
                 _live = new();
@@ -113,7 +116,7 @@ internal sealed class ControllerHost : IDisposable
             {
                 var raw = device.Read();
                 var plan = _plan;
-                if (plan.Paused || _stop || _sleep) break;
+                if (plan.Paused || _stop || _sleep || Volatile.Read(ref _rescan) != scan) break;
                 long now = Environment.TickCount64;
                 long time = Stopwatch.GetTimestamp();
                 float seconds = (float)Stopwatch.GetElapsedTime(lastTime, time).TotalSeconds;
@@ -137,7 +140,7 @@ internal sealed class ControllerHost : IDisposable
                     if (wasPanel != inPanel || (!continuingUi && !inPanel) || !wantsOutput)
                     {
                         _desktop(default);
-                        mapper = new Mapper();
+                        mapper = new Mapper(mapper.Driving && previous?.Profile.Id == profile.Id && profile.ViceKeys);
                         testerNavigation = new Mapper();
                         repeat = new NavigationRepeat();
                         panel = new PanelNavigator();
@@ -177,7 +180,7 @@ internal sealed class ControllerHost : IDisposable
                         retryAt = now + 5000;
                     }
                 }
-                if (claimed && (lastWatchdog == 0 || now - lastWatchdog >= 600))
+                if (claimed && device.IsDeck && (lastWatchdog == 0 || now - lastWatchdog >= 600))
                 {
                     device.Write(DeckProtocol.ClearDesktopButtons());
                     device.Write(DeckProtocol.DisableDesktopMouse());
@@ -216,8 +219,9 @@ internal sealed class ControllerHost : IDisposable
                     var output = mapped;
                     if (plan.Focus == FocusMode.Tester)
                     {
-                        var nav = testerNavigation.Map(corrected, _navigation, seconds);
-                        output = !inPanel && raw.Has(DeckButton.Steam) ? nav : default;
+                        var nav = testerNavigation.Map(device.IsDeck ? corrected : corrected with
+                            { Buttons = corrected.Buttons & ~DeckButton.View }, _navigation, seconds);
+                        output = !inPanel && raw.Has(device.IsDeck ? DeckButton.Steam : DeckButton.View) ? nav : default;
                     }
                     if (!_desktop(output)) issue = "Windows blocked keyboard or mouse output. Check the game’s privilege level.";
                     else if (issue?.StartsWith("Windows blocked") == true) issue = null;
@@ -226,7 +230,7 @@ internal sealed class ControllerHost : IDisposable
                         var pad = plan.Focus == FocusMode.Game && !inPanel ? output : default;
                         target.Submit(pad, seconds);
                     }
-                    feedback.Pump(device, profile, inPanel || plan.Focus != FocusMode.Game ? 0 : target?.Motors ?? 0,
+                    if (device.IsDeck) feedback.Pump(device, profile, inPanel || plan.Focus != FocusMode.Game ? 0 : target?.Motors ?? 0,
                         Tuning.WithThresholds(raw, profile), now, Interlocked.Read(ref _testUntil));
                 }
 
@@ -254,6 +258,7 @@ internal sealed class ControllerHost : IDisposable
 
     private static void Restore(IDeckConnection device)
     {
+        if (!device.IsDeck) return;
         foreach (var item in new[] { DeckProtocol.Rumble(0, 0), DeckProtocol.RestoreDesktopButtons(), DeckProtocol.RestoreDesktopSettings() })
         {
             try { device.Write(item); }

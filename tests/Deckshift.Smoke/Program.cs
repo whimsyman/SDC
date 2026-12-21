@@ -11,6 +11,8 @@ internal static partial class Program
         Console.WriteLine("Driver enumeration: " + DriverProbe.Detect());
         if (args.Contains("--integration")) Integration();
         if (args.Contains("--download")) VerifyDownload().GetAwaiter().GetResult();
+        if (args.Contains("--update-audit")) VerifyUpdates().GetAwaiter().GetResult();
+        if (args.Contains("--legacy-devices")) LegacyDevices();
         if (args.Contains("--screens")) Screens();
         if (args.Contains("--drivers")) ValidateCatalog(args[Array.IndexOf(args,"--drivers") + 1]).GetAwaiter().GetResult();
         if (args.Contains("--native"))

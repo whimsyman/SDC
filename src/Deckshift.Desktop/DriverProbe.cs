@@ -6,7 +6,7 @@ public readonly record struct DriverProbe(bool UsbIp, bool ViGEm)
 {
     public bool CanOutput(OutputKind mode) => mode switch
     {
-        OutputKind.DualSense => UsbIp,
+        OutputKind.DualSense or OutputKind.PlayStation2 or OutputKind.PlayStation3 => UsbIp,
         OutputKind.DualShock4 or OutputKind.Xbox360 => UsbIp || ViGEm,
         _ => true
     };

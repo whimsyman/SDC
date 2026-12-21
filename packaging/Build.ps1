@@ -3,6 +3,8 @@
 param([switch] $AuditPayload)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
+$Version = ([xml](Get-Content -LiteralPath (Join-Path $Root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a three-part release version in Directory.Build.props.' }
 $Out = Join-Path $Root 'dist'
 $Artifacts = Join-Path $Root 'artifacts'
 $Vendor = Join-Path $Artifacts 'vendor'
@@ -73,20 +75,23 @@ try {
     foreach ($base in @($Stage,$Source)) {
         $screens = Join-Path $base 'docs/screens'
         $null = New-Item -ItemType Directory -Force -Path $screens
-        Copy-Item -LiteralPath 'docs/screens/sdc.png','docs/screens/deck-manager.png','docs/screens/quick-settings.png' -Destination $screens
+        Copy-Item -LiteralPath 'docs/screens/sdc.png','docs/screens/deck-manager.png','docs/screens/quick-settings.png','docs/screens/vice-city.png' -Destination $screens
     }
     Test-StandaloneApps $Stage
-    New-ReleaseArchive $Stage 'SDC-Portable-x64.zip'
-    & $Compiler "/DStage=$Stage" /Q (Join-Path $PSScriptRoot 'Deckshift.iss')
+    & $Compiler "/DStage=$Stage" "/DRelease=$Version" /Q (Join-Path $PSScriptRoot 'Deckshift.iss')
     Assert-CommandResult 'Inno Setup'
     if ($AuditPayload) {
         $testDir = Join-Path $BuildDir 'extracted-setup'
         # This build omits registry, shortcuts, uninstall metadata and app launch.
-        & $Compiler "/DStage=$Stage" /DValidatePayload /Q (Join-Path $PSScriptRoot 'Deckshift.iss')
+        & $Compiler "/DStage=$Stage" "/DRelease=$Version" /DValidatePayload /Q (Join-Path $PSScriptRoot 'Deckshift.iss')
         Assert-CommandResult 'Test installer compile'
         $extract = Start-Process -FilePath (Join-Path $Artifacts 'PayloadCheck.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $testDir + '"')) -WindowStyle Hidden -Wait -PassThru
         if ($extract.ExitCode -ne 0) { throw "Test installer failed $($extract.ExitCode)" }
         Test-Tree $Stage $testDir
+    }
+    Set-Content -LiteralPath (Join-Path $Stage 'Portable.txt') -Encoding utf8 -Value 'Keep this file with both apps for portable ZIP updates. Close both apps before extracting a new build to a fresh folder.'
+    New-ReleaseArchive $Stage 'SDC-Portable-x64.zip'
+    if ($AuditPayload) {
         $unzipped = Join-Path $BuildDir 'extracted-portable'
         [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $Out 'SDC-Portable-x64.zip'),$unzipped)
         Test-Tree $Stage $unzipped

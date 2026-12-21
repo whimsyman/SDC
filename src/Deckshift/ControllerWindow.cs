@@ -14,7 +14,7 @@ internal sealed partial class ControllerWindow : Shell
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(320) };
     private readonly Action _exit;
     private readonly bool _preview;
-    private AppSettings _snapshot;
+    private volatile AppSettings _snapshot;
     private DriverProbe _drivers;
     private LiveState _state = new();
     private string? _currentExe;
@@ -55,7 +55,7 @@ internal sealed partial class ControllerWindow : Shell
         if (!_preview)
         {
             PollEnvironment();
-            _host = new ControllerHost(PlanForWindow());
+            _host = new ControllerHost(PlanForWindow(), () => ExternalTransport.Open(_snapshot.Source));
             _host.Requested += command => Dispatcher.InvokeAsync(() => Handle(command));
             _ui.Tick += (_, _) => RenderLive(_host.Live);
             _save.Tick += (_, _) => SaveNow();
@@ -130,7 +130,7 @@ internal sealed partial class ControllerWindow : Shell
         _status?.Invoke();
         ProfileText?.Invoke(_config.Paused ? "Paused" : _handoff ? "Steam Input" : Effective.Name);
         StatusText?.Invoke("SDC · " + (_config.Paused ? "Paused" : _handoff ? "Steam Input" :
-            _host?.Live.Connected == true ? Effective.Name + " · " + Labels.Describe(Effective.Output) : "Waiting for Steam Deck"));
+            _host?.Live.Connected == true ? Effective.Name + " · " + Labels.Describe(Effective.Output) : "Waiting for " + _config.Source.Name));
     }
 
     internal static bool IsWindowsShell(string? executable) => executable?.ToLowerInvariant() is
@@ -142,8 +142,8 @@ internal sealed partial class ControllerWindow : Shell
         var effective = _snapshot.ForGame(_skipExe == _currentExe ? null : _currentExe);
         var focus = IsActive && IsVisible && WindowState != WindowState.Minimized
             ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
-            : _manager || (_shell && _snapshot.DesktopOnShell && effective.Virtual) ? FocusMode.Settings : FocusMode.Game;
-        return new Plan(effective, _snapshot.Zero, _drivers,
+            : _manager || (_shell && _snapshot.DesktopOnShell && (effective.Virtual || effective.ViceKeys)) ? FocusMode.Settings : FocusMode.Game;
+        return new Plan(effective, _snapshot.Source.External ? _snapshot.ExternalZero : _snapshot.Zero, _drivers,
             _snapshot.Paused, _handoff, focus);
     }
 
@@ -233,9 +233,15 @@ internal sealed partial class ControllerWindow : Shell
     private void SwitchOutput(OutputKind output)
     {
         if (output == Profile.Output) return;
+        if (Profile.ViceCity is VicePreset.PS2 or VicePreset.PS3 or VicePreset.PcKeys &&
+            output is OutputKind.PlayStation2 or OutputKind.PlayStation3)
+        {
+            LinkViceCity(output == OutputKind.PlayStation2 ? VicePreset.PS2 : VicePreset.PS3);
+            return;
+        }
         if (output == OutputKind.SteamInput || output == OutputKind.KeyboardMouse)
         {
-            var existing = _config.Profiles.FirstOrDefault(p => p.Output == output);
+            var existing = _config.Profiles.FirstOrDefault(p => p.Output == output && !p.ViceKeys);
             if (existing == null)
             {
                 if (_config.Profiles.Count == 128) { Toast("Remove a profile before adding more.", true); return; }
@@ -245,9 +251,10 @@ internal sealed partial class ControllerWindow : Shell
             Select(existing);
             return;
         }
-        if (!Profile.Virtual)
+        if (!Profile.Virtual || Profile.ViceCity != VicePreset.None)
         {
-            var target = _config.Profiles.FirstOrDefault(p => p.Output == output) ?? _config.Profiles.FirstOrDefault(p => p.Virtual);
+            var target = _config.Profiles.FirstOrDefault(p => p.Output == output && p.Games.Count == 0 && p.ViceCity == VicePreset.None) ??
+                _config.Profiles.FirstOrDefault(p => p.Virtual && p.Games.Count == 0 && p.ViceCity == VicePreset.None);
             if (target == null && _config.Profiles.Count == 128) { Toast("Remove a profile before adding more.", true); return; }
             target ??= new Profile { Name = UniqueName("Standard") };
             if (!_config.Profiles.Contains(target)) _config.Profiles.Add(target);

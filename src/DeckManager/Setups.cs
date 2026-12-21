@@ -258,14 +258,14 @@ internal sealed partial class ManagerWindow
                 Sides(Row(Text(version, 14, High,true), Text("   ·   " + PackageSize(installer.Size), 13, Mid)), action)));
         }
         return Stack(
-            Driver(Installer.UsbIp, "Xbox 360, PS4 & PS5", probe.UsbIp,
-                "SDC uses VIIPER with the USB/IP virtual host driver. Choose this for all three controller types. Individual games decide which devices and features they support.",
+            Driver(Installer.UsbIp, "Xbox 360, PS2, PS3, PS4 & PS5", probe.UsbIp,
+                "Choose this for all five gamepads. Keep the default install folder for PS2 and PS3 DirectInput. Individual games decide which devices and features they support.",
                 "USB/IP for Windows  0.9.8.1", "https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1",
                 "Install the signed USB/IP virtual USB driver for VIIPER. This requires administrator approval. Review the publisher and prompts. Stop if asked to enable test signing, trust a test certificate or turn off Windows security. Restart if prompted."),
             Driver(Installer.Vigem, "Xbox 360 & PS4", probe.ViGEm,
-                "Optional legacy support. The ViGEmBus project is retired. SDC can reuse it for Xbox and PS4 if you already have it. PS5 requires USB/IP.",
+                "Optional legacy support. The ViGEmBus project is retired. SDC can reuse it for Xbox and PS4 if you already have it. PS2, PS3 and PS5 require USB/IP.",
                 "ViGEmBus  1.22.0", "https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0",
-                "ViGEmBus is retired. This older virtual bus only supports Xbox and PS4. Review the Windows prompts. USB/IP alone is sufficient for all three SDC modes.").MarginOf(0, 16),
+                "ViGEmBus is retired. This older virtual bus only supports Xbox and PS4. Review the Windows prompts. USB/IP alone is sufficient for all five SDC modes.").MarginOf(0, 16),
             Card(Stack(Setting("Windows game controllers", "Check for a virtual gamepad with SDC running.", Btn("Open", () => Try(() => Suite.Open("joy.cpl")), "out"), "target"),
                 Divider(), Setting("Steam Input", "To avoid double input, use one mapper per game. SDC can hand off to Steam.", Btn("Open SDC", () => Try(() => Suite.Request(Signal.ShowController)), "game"), "game"))).MarginOf(0,16));
     }

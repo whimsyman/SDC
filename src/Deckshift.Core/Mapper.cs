@@ -5,6 +5,8 @@ namespace Deckshift.Core;
 /// <summary>Owned by one input thread. Reset on ownership, profile or focus changes.</summary>
 public sealed class Mapper
 {
+    public bool Driving { get; private set; }
+    public Mapper(bool driving = false) => Driving = driving;
     private DeckButton _previous, _consumed;
     private Vector2 _lastPadL, _lastPadR, _fraction, _motion;
     private float _scroll, _tap;
@@ -51,8 +53,19 @@ public sealed class Mapper
         }
 
         _consumed &= active;
-        foreach (var (button, binding) in p.Buttons)
+        if (p.ViceKeys && !steam)
         {
+            foreach (var button in p.Buttons.Keys)
+                if (Down(active, button) && p.Binding(button, Driving) is ActionId.EnterVehicle or ActionId.ToggleDriving)
+                {
+                    Driving = !Driving;
+                    break;
+                }
+        }
+        _frame.Driving = p.ViceKeys && Driving;
+        foreach (var button in p.Buttons.Keys)
+        {
+            var binding = p.Binding(button, _frame.Driving);
             if (button == DeckButton.Steam && p.SteamShortcuts) continue;
             if (button is DeckButton.R2 or DeckButton.L2)
             {
@@ -61,12 +74,20 @@ public sealed class Mapper
                 {
                     var value = button == DeckButton.L2 ? Tuning.Trigger(state.LeftTrigger, p.LeftTrigger)
                         : Tuning.Trigger(state.RightTrigger, p.RightTrigger);
-                    if (binding == ActionId.L2) _frame.LeftTrigger = Math.Max(_frame.LeftTrigger, value);
-                    else _frame.RightTrigger = Math.Max(_frame.RightTrigger, value);
+                    if (binding == ActionId.L2)
+                    {
+                        _frame.LeftTrigger = Math.Max(_frame.LeftTrigger, value);
+                        _frame.LeftTriggerPressed = _frame.LeftTriggerPressed == true || (active & button) != 0;
+                    }
+                    else
+                    {
+                        _frame.RightTrigger = Math.Max(_frame.RightTrigger, value);
+                        _frame.RightTriggerPressed = _frame.RightTriggerPressed == true || (active & button) != 0;
+                    }
                     continue;
                 }
             }
-            if ((active & button & ~_consumed) != 0) Press(p.Binding(button), Down(active, button));
+            if ((active & button & ~_consumed) != 0) Press(binding, Down(active, button));
         }
 
         Stick(state.LeftStick, p.LeftStick);
@@ -76,7 +97,7 @@ public sealed class Mapper
         if (!steam && Tuning.GyroOn(p.Motion.Gate, active)) Gyro(state.Gyro, p.Motion);
         else _motion = default;
 
-        if (p.PlayStation && p.Motion.NativeMotion)
+        if (p.Touchpad && p.Motion.NativeMotion)
         {
             _frame.Gyro = state.Gyro;
             _frame.Accel = state.Accel;
@@ -119,8 +140,8 @@ public sealed class Mapper
         };
         switch (action)
         {
-            case ActionId.L2: _frame.LeftTrigger = 1; break;
-            case ActionId.R2: _frame.RightTrigger = 1; break;
+            case ActionId.L2: _frame.LeftTrigger = 1; _frame.LeftTriggerPressed = true; break;
+            case ActionId.R2: _frame.RightTrigger = 1; _frame.RightTriggerPressed = true; break;
             case ActionId.PadClick: _frame.TouchClick = true; break;
             case ActionId.Mic: _frame.Mic = true; break;
             case ActionId.PrimaryClick: _frame.Keys.Add(1); break;
@@ -128,6 +149,7 @@ public sealed class Mapper
             case ActionId.MiddleClick: _frame.Keys.Add(4); break;
             case ActionId.Mouse4: _frame.Keys.Add(5); break;
             case ActionId.Mouse5: _frame.Keys.Add(6); break;
+            case ActionId.EnterVehicle: _frame.Keys.Add(0x46); break;
         }
         if (!first) return;
         switch (action)
@@ -154,7 +176,10 @@ public sealed class Mapper
             case StickMode.RightStick: _frame.RightStick += direction; break;
             case StickMode.Mouse: Mouse(direction, (300 + 1050 * direction.Length()) * _dt); break;
             case StickMode.DPad: Directions(direction); break;
-            case StickMode.Wasd: Directions(direction, ActionId.KeyW, ActionId.KeyA, ActionId.KeyS, ActionId.KeyD); break;
+            case StickMode.Wasd:
+                if (_frame.Driving) direction.Y = 0;
+                Directions(direction, ActionId.KeyW, ActionId.KeyA, ActionId.KeyS, ActionId.KeyD);
+                break;
             case StickMode.Arrows: Directions(direction, ActionId.ArrowUp, ActionId.ArrowLeft, ActionId.ArrowDown, ActionId.ArrowRight); break;
         }
     }

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Deckshift.Core;
 
-public enum OutputKind { Xbox360, DualShock4, DualSense, KeyboardMouse, SteamInput }
+public enum OutputKind { Xbox360, DualShock4, DualSense, KeyboardMouse, SteamInput, PlayStation2, PlayStation3 }
 public enum PadMode { Automatic, Mouse, Scroll, DPad, LeftStick, RightStick, Touchpad, Off }
 public enum StickMode { LeftStick, RightStick, Mouse, Wasd, Arrows, DPad, Off }
 public enum Curve { Linear, Precise, Quick, Cubic }
@@ -14,13 +14,14 @@ public enum ActionId
 {
     None, A, B, X, Y, Up, Right, Down, Left, L1, R1, L2, R2, L3, R3, View, Menu, Guide, PadClick, Mic,
     PrimaryClick, SecondaryClick, MiddleClick, Mouse4, Mouse5, ScrollUp, ScrollDown,
-    Overlay, Keyboard, SwitchProfile, GameBar, ShowController, Screenshot,
+    Overlay, Keyboard, SwitchProfile, GameBar, ShowController, Screenshot, EnterVehicle, ToggleDriving,
     Backspace = 0x108, Tab = 0x109, Enter = 0x10D, Shift = 0x110, Ctrl, Alt,
     Escape = 0x11B, Space = 0x120, PageUp, PageDown, End, Home, ArrowLeft, ArrowUp, ArrowRight, ArrowDown,
     Insert = 0x12D, Delete, Key0 = 0x130, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9,
     KeyA = 0x141, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
     KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
-    Windows = 0x15B, F1 = 0x170, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    Windows = 0x15B, NumPad4 = 0x164, NumPad5, NumPad6, NumPad9 = 0x169, NumPadPlus = 0x16B,
+    F1 = 0x170, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
     Mute = 0x1AD, VolumeDown, VolumeUp, NextTrack, PreviousTrack, StopMedia, PlayPause
 }
 
@@ -95,6 +96,8 @@ public sealed class Profile
     public string Name { get; set; } = "Standard";
     public List<string> Games { get; set; } = [];
     public OutputKind Output { get; set; } = OutputKind.Xbox360;
+    public VicePreset ViceCity { get; set; }
+    public Dictionary<DeckButton, ActionId> Driving { get; set; } = [];
     public Dictionary<DeckButton, ActionId> Buttons { get; set; } = DefaultButtons();
     public StickSettings LeftStick { get; set; } = new() { Mode = StickMode.LeftStick };
     public StickSettings RightStick { get; set; } = new() { Mode = StickMode.RightStick };
@@ -107,22 +110,26 @@ public sealed class Profile
     public bool SteamShortcuts { get; set; } = true;
     public bool TapFeedback { get; set; } = true;
 
-    [JsonIgnore] public bool PlayStation => Output is OutputKind.DualShock4 or OutputKind.DualSense;
+    [JsonIgnore] public bool ClassicPad => Output is OutputKind.PlayStation2 or OutputKind.PlayStation3;
+    [JsonIgnore] public bool Touchpad => Output is OutputKind.DualShock4 or OutputKind.DualSense;
+    [JsonIgnore] public bool PlayStation => Touchpad || ClassicPad;
     [JsonIgnore] public bool Virtual => Output == OutputKind.Xbox360 || PlayStation;
+    [JsonIgnore] public bool ViceKeys => ViceCity == VicePreset.PcKeys && Output == OutputKind.KeyboardMouse;
 
     public PadMode EffectivePad(bool left)
     {
         var configured = (left ? LeftPad : RightPad).Mode;
         if (configured != PadMode.Automatic) return configured;
-        if (PlayStation) return PadMode.Touchpad;
+        if (Touchpad) return PadMode.Touchpad;
         if (Output == OutputKind.KeyboardMouse) return left ? PadMode.Scroll : PadMode.Mouse;
         return left ? PadMode.DPad : PadMode.RightStick;
     }
 
-    public ActionId Binding(DeckButton button)
+    public ActionId Binding(DeckButton button, bool driving = false)
     {
+        if (driving && ViceKeys && Driving.TryGetValue(button, out var vehicle)) return vehicle;
         var action = Buttons.GetValueOrDefault(button);
-        if (action == ActionId.PadClick && !PlayStation)
+        if (action == ActionId.PadClick && !Touchpad)
             return button == DeckButton.LeftPadClick ? ActionId.L3 : ActionId.R3;
         return action;
     }
@@ -183,7 +190,9 @@ public sealed class Profile
             throw new InvalidDataException("Choose a profile name between 1 and 40 characters.");
         if (Buttons == null || LeftStick == null || RightStick == null || LeftTrigger == null ||
             RightTrigger == null || LeftPad == null || RightPad == null || Motion == null || Games == null ||
-            !Enum.IsDefined(Output) || !Enum.IsDefined(LeftStick.Mode) || !Enum.IsDefined(RightStick.Mode) ||
+            !Enum.IsDefined(Output) || !Enum.IsDefined(ViceCity) || Driving == null ||
+            Driving.Any(b => b.Key == DeckButton.None || !Enum.IsDefined(b.Key) || !Enum.IsDefined(b.Value)) ||
+            !Enum.IsDefined(LeftStick.Mode) || !Enum.IsDefined(RightStick.Mode) ||
             !Enum.IsDefined(LeftStick.Curve) || !Enum.IsDefined(RightStick.Curve) ||
             !Enum.IsDefined(LeftPad.Mode) || !Enum.IsDefined(RightPad.Mode) || !Enum.IsDefined(Motion.Mode) ||
             !Enum.IsDefined(Motion.Gate) || !Enum.IsDefined(Motion.Axis) ||
@@ -202,6 +211,8 @@ public sealed class Profile
 
 public sealed class AppSettings
 {
+    public InputSource Source { get; set; } = new();
+    public Calibration ExternalZero { get; set; } = new();
     public List<Profile> Profiles { get; set; } = Profile.Presets();
     public Guid SelectedId { get; set; }
     public bool LinkGames { get; set; } = true;
@@ -221,6 +232,9 @@ public sealed class AppSettings
         foreach (var profile in Profiles) profile.Validate();
         SelectedId = Selected.Id;
         if (Zero == null || !Zero.Valid) Zero = new();
+        if (ExternalZero == null || !ExternalZero.Valid) ExternalZero = new();
+        Source ??= new();
+        Source.Validate();
     }
 
     public Profile ForGame(string? foreground)

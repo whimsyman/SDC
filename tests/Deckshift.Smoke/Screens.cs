@@ -40,9 +40,17 @@ internal static partial class Program
         Require(controller.RouteKey(Key.Enter, Ui.Btn("Select", () => toggled=true)) && toggled, "A button activate");
         controller.DriverDialog(); Capture(controller, "sdc-driver");
         Require(controller.RouteKey(Key.Escape,null) && !controller.DialogOpen && controller.IsVisible,"B button dismiss");
+        controller.InputDialog(); Capture(controller, "sdc-input"); controller.Dismiss();
         controller.Navigate("mapping");
         Require(controller.RouteKey(Key.Escape,null) && controller.Page=="home" && controller.IsVisible,"B returns to overview");
-        controller.Stop(); controller.Finish();
+        controller.Navigate("profiles"); controller.ViceCityDialog(); Capture(controller, "sdc-vice");
+        controller.LinkViceCity(VicePreset.PcKeys);
+        Require(controller.Page == "home" && !controller.DialogOpen, "Vice City activation");
+        controller.Navigate("mapping"); Capture(controller, "sdc-vice-mapping");
+        controller.LinkViceCity(VicePreset.PS2);
+        Require(controller.DialogOpen, "Preserve existing Vice City links until confirmed");
+        controller.Dismiss();
+        controller.Stop(); controller.StopUpdates(); controller.Finish();
         Ui.LoadTheme(true);
         var manager = new DeckManager.ManagerWindow(() => { }, true);
         Prepare(manager);
@@ -58,7 +66,7 @@ internal static partial class Program
         manager.Panel.Navigate(Signal.PanelDown);
         manager.Panel.Navigate(Signal.PanelBack);
         Require(!manager.Panel.IsVisible,"Dismiss overlay by B");
-        manager.Stop(); manager.Finish();
+        manager.Stop(); manager.StopUpdates(); manager.Finish();
         // Fixture for layout coverage only. Production readings always come from Windows.
         var oled = new DeckManager.ManagerState(DeckModel.Oled,
             new DeckManager.SystemReadings(31,52,87,true,42,false,68,DeckManager.PowerMode.Balanced,
@@ -74,7 +82,7 @@ internal static partial class Program
         populated.Navigate("drivers"); Capture(populated,"manager-oled-drivers");
         Prepare(populated.Panel, 372,638);
         Capture(populated.Panel,"overlay-sample");
-        populated.Stop(); populated.Finish();
+        populated.Stop(); populated.StopUpdates(); populated.Finish();
         app.Shutdown();
     }
 

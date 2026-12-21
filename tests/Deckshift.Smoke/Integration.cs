@@ -17,7 +17,8 @@ internal static partial class Program
     private static void Integration()
     {
         DesktopEvents();
-        foreach(var kind in new[]{OutputKind.Xbox360,OutputKind.DualShock4,OutputKind.DualSense})
+        LegacyLoopback();
+        foreach(var kind in new[]{OutputKind.Xbox360, OutputKind.PlayStation2, OutputKind.PlayStation3, OutputKind.DualShock4, OutputKind.DualSense})
         {
             var p=new Profile {Output=kind};
             var frame=new Mapper().Map(new DeckState { Buttons=DeckButton.X },p,.004f);
@@ -26,6 +27,7 @@ internal static partial class Program
             Require(ControllerWindow.DescribeOutput(frame,p)=="On-screen keyboard","Steam+X layer");
         }
         ControllerSession();
+        ExternalSession();
         var data=new Hardware();
         _=data.Read();
         var reading=data.Read();
@@ -120,6 +122,7 @@ internal static partial class Program
 
     private sealed class SimulatedDeck : IDeckConnection
     {
+        public bool IsDeck { get; init; } = true;
         private readonly object _gate = new();
         private DeckState _state;
         public readonly ConcurrentQueue<byte[]> Features=new();
@@ -146,6 +149,28 @@ internal static partial class Program
         public void Submit(in MappedFrame f, float seconds)=> Events.Enqueue(f);
         public void Dispose()=>Disposed=true;
     }
+    private static void ExternalSession()
+    {
+        var input = new SimulatedDeck { IsDeck = false };
+        var plan = new Plan(ViceCityProfiles.Create(VicePreset.PcKeys), new Calibration(), default, false, false, FocusMode.Game);
+        var output = new ConcurrentQueue<MappedFrame>();
+        using (var worker = new ControllerHost(plan, () => input, desktop: f => { output.Enqueue(f); return true; }))
+        {
+            Require(SpinWait.SpinUntil(() => worker.Live.Active, 2000), "External controller did not connect.");
+            input.Set(DeckButton.Y);
+            Require(SpinWait.SpinUntil(() => output.Any(f => f.Driving && f.Keys.Has('F')), 2000), "External vehicle entry.");
+            input.Set(DeckButton.A);
+            Require(SpinWait.SpinUntil(() => output.Any(f => f.Keys.Has('W')), 2000), "External accelerator.");
+            input.Set();
+            worker.Apply(plan with { Focus = FocusMode.Tester });
+            Require(SpinWait.SpinUntil(() => worker.Live.Raw.Buttons == 0, 2000), "External neutral.");
+            input.Set(DeckButton.View | DeckButton.B);
+            Require(SpinWait.SpinUntil(() => output.Any(f => f.Keys.Has(27) && !f.Keys.Has(9)), 2000), "Exit tester by Select + Circle.");
+        }
+        Require(input.Features.IsEmpty && output.Last().Keys == default, "External controller must stay read-only and release keys.");
+        Console.WriteLine("External controller simulation passed. Verified driving, tester navigation and read-only input.");
+    }
+
     private static void ControllerSession()
     {
         var input=new SimulatedDeck();

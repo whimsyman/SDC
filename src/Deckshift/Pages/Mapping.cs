@@ -9,7 +9,9 @@ internal sealed partial class ControllerWindow
         Rebind(DeckButton.QuickAccess);
     }
 
-    private string KeyHint(DeckButton key) => Labels.Describe(key) + "   →   " + Labels.ActionName(Profile.Binding(key), Profile);
+    private bool _editVehicle;
+    private bool EditingVehicle => Profile.ViceKeys && _editVehicle && Page == "mapping";
+    private string KeyHint(DeckButton key) => Labels.Describe(key) + "   →   " + Labels.ActionName(Profile.Binding(key, EditingVehicle), Profile);
 
     private void Rebind(DeckButton key)
     {
@@ -19,17 +21,24 @@ internal sealed partial class ControllerWindow
         }
 
         var editing = Profile;
+        bool driving = EditingVehicle;
         var options = Enum.GetValues<ActionId>()
+            .Where(a => Profile.ViceKeys || a is not (ActionId.EnterVehicle or ActionId.ToggleDriving))
             .Where(a => a == ActionId.None || a > ActionId.Mic || Profile.Virtual)
             .Where(a => a != ActionId.Mic || Profile.Output == OutputKind.DualSense)
-            .Where(a => a != ActionId.PadClick || Profile.PlayStation || key is DeckButton.LeftPadClick or DeckButton.RightPadClick)
-            .Select(action => (action, action == ActionId.PadClick && !Profile.PlayStation
+            .Where(a => a != ActionId.PadClick || Profile.Touchpad || key is DeckButton.LeftPadClick or DeckButton.RightPadClick)
+            .Select(action => (action, action == ActionId.PadClick && !Profile.Touchpad
                 ? "Gamepad  ·  Automatic pad click" : Labels.ActionName(action, Profile, true)));
-        Choose("Map " + Labels.Describe(key), options, Profile.Buttons.GetValueOrDefault(key), chosen =>
+        Choose("Map " + Labels.Describe(key) + (driving ? " · Driving" : ""), options, Profile.Binding(key, driving), chosen =>
         {
-            editing.Buttons[key] = chosen;
+            if (driving)
+            {
+                editing.Buttons.TryAdd(key, ActionId.None);
+                editing.Driving[key] = chosen;
+            }
+            else editing.Buttons[key] = chosen;
             Changed(true);
-            Toast(Labels.Describe(key) + "   →   " + Labels.ActionName(editing.Binding(key),editing));
+            Toast(Labels.Describe(key) + "   →   " + Labels.ActionName(editing.Binding(key, driving),editing));
         }, search: true);
     }
 
@@ -45,7 +54,7 @@ internal sealed partial class ControllerWindow
                 var btn = Btn(KeyHint(key), () => Rebind(key), ghost: true);
                 btn.MinHeight = 45; btn.Padding = Space(8, 5);
                 btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                var mapping = Text(Labels.ActionName(Profile.Binding(key), Profile), 14, High, true);
+                var mapping = Text(Labels.ActionName(Profile.Binding(key, EditingVehicle), Profile), 14, High, true);
                 mapping.MaxWidth = 165;
                 btn.Content = Sides(Text(Labels.Describe(key), 14, Mid), Row(mapping, Ui.Icon("right", 14, Low).MarginOf(9)));
                 var spot = Box(btn, Clear, 8);
@@ -66,7 +75,12 @@ internal sealed partial class ControllerWindow
         left.Children.Add(Card(Setting("Reset bindings", "Restore the button layout for this profile.", Btn("Reset", () =>
             Confirm("Reset button mapping?", "Stick, trigger and gyro settings will stay as they are.", "Reset", () =>
             {
-                Profile.Buttons = Profile.Virtual ? Profile.DefaultButtons() : Profile.Desktop(Profile.LeftStick.Mode == StickMode.Wasd).Buttons;
+                if (Profile.ViceCity != VicePreset.None && ViceCityProfiles.Create(Profile.ViceCity) is { } template && template.Output == Profile.Output)
+                {
+                    Profile.Buttons = template.Buttons;
+                    Profile.Driving = template.Driving;
+                }
+                else Profile.Buttons = Profile.Virtual ? Profile.DefaultButtons() : Profile.Desktop(Profile.LeftStick.Mode == StickMode.Wasd).Buttons;
                 Changed(true);
             }), "refresh")), 15).MarginOf(0, 14));
         DeckButton? previous = null;
@@ -77,8 +91,12 @@ internal sealed partial class ControllerWindow
             previous = pressed;
             foreach (var (button, spot) in monitors) spot.Background = (pressed & button) != 0 ? ColorOf("Tint") : Clear;
         };
-        return Stack(Note("Choose a button to reassign it. Changes save to this profile automatically.", 14).MarginOf(0, 0, 0, 16),
-            Columns(left, right));
+        FrameworkElement instructions = Profile.ViceKeys
+            ? Columns(Note("Y toggles the driving layer. R5 corrects it after a cutscene.", 14),
+                Segments(new[] { (false, "On foot"), (true, "Driving") }, EditingVehicle,
+                    driving => { _editVehicle = driving; RefreshPage(); }), 16, 1.35)
+            : Note("Choose a button to reassign it. Changes save to this profile automatically.", 14);
+        return Stack(instructions.MarginOf(0, 0, 0, 16), Columns(left, right));
     }
 
     private FrameworkElement HandoffNote() => Card(Setting("Steam controls this layout",

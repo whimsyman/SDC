@@ -39,7 +39,7 @@ internal sealed partial class ManagerWindow
             Divider(14),
             Setting("Deck drivers", _state.IsDeck ? count + " Valve packages" : "Prepare an offline folder", Glyph("right", "Open Deck drivers", () => Navigate("drivers")), "driver"),
             Divider(14),
-            Setting("Controller setup", "Xbox, PS4 & PS5 output", Glyph("right", "Set up gamepads", () => Navigate("controllers")), "game")
+            Setting("Controller setup", "Xbox and PlayStation output", Glyph("right", "Set up gamepads", () => Navigate("controllers")), "game")
         ));
         var shortcut = Card(Sides(Stack(Head("In-game overlay", 16), Note("Press ••• on your Deck or use the keyboard shortcut.").MarginOf(0, 4)),
             Row(Badge(OverlayHotkey.Choices[_state.Settings.Shortcut], _shortcutAvailable ? "Accent" : "Gold", false),

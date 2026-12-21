@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 # Run on a development PC with no Deck attached. Does not install apps or edit sign-in.
 [CmdletBinding()]
-param([string] $Folder)
+param([string] $Folder, [switch] $CheckUpdates)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Names = @('SDC','DeckManager')
@@ -66,6 +66,24 @@ try {
         finally { $reader.Dispose() }
     }
     finally { $view.Dispose() }
+    if ($CheckUpdates) {
+        $cache = Join-Path $env:LOCALAPPDATA 'Deckshift/Updates'
+        if (Test-Path -LiteralPath (Join-Path $cache 'manual')) { throw 'Automatic updates are disabled in Settings.' }
+        $portable = Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Apps.SDC) 'Portable.txt')
+        $name = if ($portable) { 'portable.json' } else { 'setup.json' }
+        $stamp = Join-Path $cache $name
+        $version = (Get-Item -LiteralPath $Apps.SDC).VersionInfo.ProductVersion.Split('+')[0]
+        $timer.Restart()
+        while ($true) {
+            if (Test-Path -LiteralPath $stamp) {
+                $check = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json
+                if ($check.Version -eq $version -and ([DateTimeOffset]$check.Checked) -gt [DateTimeOffset]::UtcNow.AddMinutes(-30)) { break }
+            }
+            if ($timer.Elapsed.TotalSeconds -gt 120) { throw 'No recent automatic GitHub check.' }
+            Start-Sleep -Milliseconds 400
+        }
+        Write-Host "Verified automatic update check for $version using $name."
+    }
 }
 finally {
     foreach ($name in $Names) {

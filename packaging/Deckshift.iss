@@ -1,6 +1,8 @@
-#define Release "1.0.0"
 #ifndef Stage
 #define Stage "..\artifacts\stage"
+#endif
+#ifndef Release
+#define Release GetVersionNumbersString(Stage + "\SDC.exe")
 #endif
 
 [Setup]
@@ -9,7 +11,7 @@ AppName=SDC and Deck Manager
 AppVersion={#Release}
 AppVerName=SDC and Deck Manager {#Release}
 AppPublisher=Deckshift
-VersionInfoVersion={#Release}.0
+VersionInfoVersion={#Release}
 VersionInfoDescription=Steam Deck controls and management for Windows
 DefaultDirName={localappdata}\Programs\Deckshift
 DefaultGroupName=Deckshift

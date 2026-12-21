@@ -48,8 +48,9 @@ public struct MappedFrame
     public PadButtons Buttons;
     public Vector2 LeftStick, RightStick;
     public float LeftTrigger, RightTrigger;
+    public bool? LeftTriggerPressed, RightTriggerPressed;
     public Vector2? LeftTouch, RightTouch;
-    public bool TouchClick, Mic;
+    public bool TouchClick, Mic, Driving;
     public Vector3 Gyro, Accel;
     public HeldKeys Keys;
     public int MouseX, MouseY, Wheel;

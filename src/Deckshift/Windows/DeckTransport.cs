@@ -5,6 +5,7 @@ namespace Deckshift.Windows;
 
 internal interface IDeckConnection : IDisposable
 {
+    bool IsDeck => true;
     DeckState Read();
     void Write(byte[] feature);
 }

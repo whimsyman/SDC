@@ -1,4 +1,4 @@
-SDC + DECK MANAGER    /    WINDOWS x64    /    1.0.0
+SDC + DECK MANAGER    /    WINDOWS x64
 
 FIRST RUN
 
@@ -14,11 +14,11 @@ FIRST RUN
    OLED Bluetooth requires the BIOS included with SteamOS 3.6.9 or later.
    See Valve's guide before changing operating systems.
 
-3. Open Deck Manager > Gamepad drivers. Set up USB/IP for Xbox, PS4 and PS5.
-   USB/IP is the only virtual bus needed for all three. Use signed drivers.
+3. Open Deck Manager > Gamepad drivers. Set up USB/IP for Xbox and PS2
+   through PS5. Keep its default folder for PS2 and PS3. Use signed drivers.
    Leave test signing and Windows security settings unchanged.
 
-4. Open SDC and select Standard > Xbox 360 for a first test. Open Input
+4. Open SDC and select Standard > Xbox for a first test. Open Input
    tester and check each control. Hold Steam to use the right pad and R2
    here. Select Game Controllers to test the virtual output in Windows.
    Select the output you want before opening Steam or the game.
@@ -27,6 +27,31 @@ FIRST RUN
    try the Steam Input profile for Steam's native mapping or turn off
    Steam Input in the individual game's controller properties for SDC.
    Some games support Xbox input only. Avoid running two Deck mappers.
+
+VICE CITY
+
+Open SDC > Profiles > Vice City before starting the game.
+
+Original PC game     Choose PS2 or PS3 and set the game to Joypad.
+                     Both are SDC DirectInput gamepads. Check the bindings
+                     in Redefine Controls. The PS3 layout adds trigger axes.
+PC keys              For the original game with Standard controls, no driver
+                     needed. Y enters or exits a vehicle. Press R5 to fix the
+                     mode after a cutscene or a failed entry.
+Definitive Edition   Choose the Xbox 360 preset for XInput.
+
+For a wired PS3 pad or PS2 USB adapter, select Overview > Input > Scan USB pads.
+Check your layout in Input tester. Hold Select and press Circle to leave it.
+Select + Start opens quick settings. Select + L3 corrects the driving mode.
+
+UPDATES
+
+Both apps share one verified GitHub download. Settings > App updates checks
+for a new release at startup and every 30 minutes while either app runs.
+Prereleases are included by default. Choose Check now for an immediate check.
+Save your game before choosing Install update. Both tray apps will close.
+For a portable copy, choose Show ZIP, exit both apps and extract to a new
+folder. Keep Portable.txt so the next download is also a portable build.
 
 CONTROLS
 

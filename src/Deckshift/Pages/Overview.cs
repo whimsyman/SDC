@@ -8,13 +8,16 @@ internal sealed partial class ControllerWindow
     private FrameworkElement Home()
     {
         Header(Head("Overview", 30), Row(
+            Btn("Input", InputDialog, "game", ghost: true).MarginOf(0, 0, 6),
             Btn("Quick settings", () => Try(() => Suite.Request(Signal.TogglePanel)), "panel", ghost: true).MarginOf(0, 0, 8),
             Btn(_config.Paused ? "Resume" : "Pause", TogglePause, _config.Paused ? "play" : "pause", _config.Paused)));
         var diagram = new DeckView { Back = _back, Selected = Rebind, Label = KeyHint };
         var state = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
         var flip = Btn(_back ? "Front view" : "Rear view", () => { _back = !_back; RefreshPage(); }, "flip", ghost: true);
         flip.MinHeight = 36; flip.Padding = Space(10, 4); flip.FontSize = 13;
-        var head = Sides(Row(Head("Steam Deck", 19).MarginOf(0, 0, 13), state), flip);
+        var input = Head(_config.Source.External ? _config.Source.Name : "Steam Deck", 19);
+        input.MaxWidth = 306;
+        var head = Sides(Row(input.MarginOf(0, 0, 13), state), flip);
         head.VerticalAlignment = VerticalAlignment.Top;
         var hero = new Grid();
         hero.Children.Add(diagram.MarginOf(1, 40, 1, 4));
@@ -33,8 +36,9 @@ internal sealed partial class ControllerWindow
         profile.MinHeight = 46;
         var active = Card(Stack(Sides(Row(Ui.Icon("profiles", 18, Accent).MarginOf(0, 0, 9), Text(Profile == _config.Selected ? "Active profile" : "Game profile", 15, High, true)),
                 SmallLink("Manage", () => Navigate("profiles"))).MarginOf(0, 0, 0, 11), profile), 18);
-        var outputs = Segments(new[] { (OutputKind.Xbox360, "Xbox 360"), (OutputKind.DualShock4, "PS4"),
-            (OutputKind.DualSense, "PS5") }, Profile.Output, SwitchOutput, 38);
+        var outputs = Segments(new[] { (OutputKind.Xbox360, "Xbox"), (OutputKind.PlayStation2, "PS2"),
+            (OutputKind.PlayStation3, "PS3"), (OutputKind.DualShock4, "PS4"), (OutputKind.DualSense, "PS5") },
+            Profile.Output, SwitchOutput, 38);
         var emulation = Card(Stack(Sides(Row(Ui.Icon("game", 20, Accent).MarginOf(0, 0, 9), Text("Virtual controller", 15, High, true)),
             SmallLink(Profile.Virtual ? "Options" : Labels.Describe(Profile.Output), OutputDialog)).MarginOf(0, 0, 0, 11), outputs), 18);
 
@@ -46,7 +50,7 @@ internal sealed partial class ControllerWindow
             if (last == current) return;
             last = current;
             state.Content = _config.Paused ? Badge("Paused", "Low")
-                : _state.Connected ? Badge("Connected", "Mint") : Badge("Waiting for Deck", "Gold");
+                : _state.Connected ? Badge("Connected", "Mint") : Badge(_config.Source.External ? "Waiting for pad" : "Waiting for Deck", "Gold");
             bottom.Content = HomeStatus();
         };
         _render = live => diagram.State = live.Raw;
@@ -71,13 +75,19 @@ internal sealed partial class ControllerWindow
             (title, detail, icon, button, action) = ("Steam Input handoff", "SDC leaves the Deck controls to Steam. Choose a gamepad profile to emulate a controller.", "game", "Settings", () => Navigate("settings"));
         else if (_state.Error != null)
             (title, detail, icon, button, action) = ("Check the controller", _state.Error, "warning", "Reconnect", () => _host?.Reconnect());
+        else if (!_state.Connected && _config.Source.External)
+            (title, detail, icon, button, action) = ("Waiting for the selected gamepad", "Reconnect it in the same USB port or switch back to the built-in controls.", "game", "Choose input", InputDialog);
         else if (!_drivers.CanOutput(Effective.Output))
         {
-            (title, detail, icon, button, action) = ("Set up virtual controllers", "Install the USB/IP driver to use Xbox, PS4 and PS5 output in games.", "download", "Set up driver", DriverDialog);
+            (title, detail, icon, button, action) = ("Set up virtual controllers", "Install the USB/IP driver for Xbox and PlayStation gamepads.", "download", "Set up driver", DriverDialog);
             primary = true;
         }
         else if (!_state.Connected)
-            (title, detail, icon, button, action) = ("Looking for built-in controls", "Run SDC on your Steam Deck. You can configure profiles on this PC while disconnected.", "info", "Rescan", () => { _host?.Reconnect(); Toast("Searching for a Deck controller…"); });
+            (title, detail, icon, button, action) = ("Looking for built-in controls", "Run SDC on your Deck or choose a wired PS3 controller or PS2 USB adapter.", "info", "Choose input", InputDialog);
+        else if (Effective.ClassicPad || Effective.ViceKeys)
+            (title, detail, icon, button, action) = (Labels.Describe(Effective.Output),
+                Effective.ViceKeys ? "Y switches between walking and driving. Use R5 to correct the layout after a cutscene."
+                : "Select Joypad in classic games. You can also use the Vice City PC keys profile.", "game", "Vice City", ViceCityDialog);
         else if (_steam && Effective.Virtual)
             (title, detail, icon, button, action) = ("Steam is running", "If you get double inputs, use the Steam Input profile or disable Steam Input for that game.", "game", "Steam help", SteamHelp);
         else
@@ -94,6 +104,8 @@ internal sealed partial class ControllerWindow
         foreach (var (output, hint) in new[]
         {
             (OutputKind.Xbox360, "XInput for most Windows games"),
+            (OutputKind.PlayStation2, "Classic gamepad with digital L2 and R2"),
+            (OutputKind.PlayStation3, "Classic gamepad with extra analog trigger axes"),
             (OutputKind.DualShock4, "PS4 buttons, motion and touch"),
             (OutputKind.DualSense, "PS5 buttons, motion and touch"),
             (OutputKind.KeyboardMouse, "Cursor, clicks, keyboard and scroll"),
@@ -107,16 +119,16 @@ internal sealed partial class ControllerWindow
             if (output == Profile.Output) btn.Background = ColorOf("Tint");
             body.Children.Add(btn.MarginOf(0, 0, 0, 4));
         }
-        body.Children.Add(Note("PS5 mode needs USB/IP. Adaptive trigger resistance and DualSense audio haptics aren't available on the Deck.").MarginOf(0, 12));
+        body.Children.Add(Note("PS2 and PS3 modes use SDC DirectInput devices. They need USB/IP, as does PS5. Adaptive resistance and audio haptics aren’t available on the Deck.").MarginOf(0, 12));
         Sheet("Controller output", body, 514);
     }
 
     internal void DriverDialog()
     {
         Sheet("Virtual controller setup", Stack(
-            Note("SDC uses a virtual USB controller so games can detect the Deck. Choose USB/IP for all three formats. Existing ViGEmBus installations can handle Xbox 360 and PS4.", 14),
+            Note("Choose USB/IP for all five formats. Leave its install folder at the default for PS2 and PS3. Existing ViGEmBus installations can handle Xbox 360 and PS4.", 14),
             Divider(16),
-            Setting("USB/IP 0.9.8.1", "Xbox 360, DualShock 4 and DualSense", Badge(_drivers.UsbIp ? "Detected" : "Not found", _drivers.UsbIp ? "Mint" : "Low")),
+            Setting("USB/IP 0.9.8.1", "Xbox 360, PS2, PS3, PS4 and PS5", Badge(_drivers.UsbIp ? "Detected" : "Not found", _drivers.UsbIp ? "Mint" : "Low")),
             Divider(16),
             Setting("ViGEmBus", "Optional legacy driver for Xbox 360 and PS4", Badge(_drivers.ViGEm ? "Detected" : "Not found", _drivers.ViGEm ? "Mint" : "Low")),
             Divider(16),
@@ -130,7 +142,7 @@ internal sealed partial class ControllerWindow
     {
         Sheet("Play with Steam", Stack(
             Head("Use SDC’s virtual controller", 16),
-            Note("Select Xbox, PS4 or PS5 output before starting the game. Check Steam → Settings → Controller and Windows Game Controllers for the virtual device. For duplicate input, set the game’s Properties → Controller override to Disable Steam Input.", 14).MarginOf(0, 6),
+            Note("Select an output before starting the game. Check Steam → Settings → Controller and Windows Game Controllers. PS2 and PS3 appear as generic SDC gamepads. For duplicate input, set the game’s Properties → Controller override to Disable Steam Input.", 14).MarginOf(0, 6),
             Divider(17), Head("Use Steam’s own layout", 16),
             Note("Choose the Steam Input profile to let Steam manage the Deck itself. You can also turn on automatic handoff in Settings. The virtual controller disconnects while Steam owns the Deck.", 14).MarginOf(0, 6),
             Divider(17), Note("Some games only accept XInput. A PlayStation profile can also appear as an audio device. Keep the Deck speakers selected in Windows sound settings.", 14),
