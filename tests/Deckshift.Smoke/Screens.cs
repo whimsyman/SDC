@@ -1,0 +1,130 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Deckshift;
+using Deckshift.Desktop;
+using Deckshift.Windows;
+using Deckshift.Core;
+using Deckshift.Controls;
+using System.Windows.Input;
+
+internal static partial class Program
+{
+    private static void Screens()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        Ui.LoadTheme(false);
+        var controller = new ControllerWindow(() => { }, true);
+        Prepare(controller);
+        foreach (var page in new[] { "home", "mapping", "sticks", "pads", "test", "profiles", "settings" })
+        {
+            controller.Navigate(page); Capture(controller, "sdc-" + page);
+        }
+        controller.Navigate("home");
+        controller.RenderLive(new LiveState(Raw: new DeckState { RightStick = new(.78f, .63f), Buttons = DeckButton.X }));
+        Capture(controller, "sdc-x-pressed");
+        CheckDeck(controller);
+        controller.RenderLive(new LiveState());
+        controller.Width = 850; controller.Height = 496;
+        Capture(controller, "sdc-handheld");
+        CheckDeck(controller);
+        bool toggled = false;
+        var probe = Ui.Switch("Probe", false, x => toggled = x);
+        Require(controller.RouteKey(Key.Enter, probe) && toggled, "A button toggle on");
+        Require(controller.RouteKey(Key.Enter, probe) && !toggled, "A button toggle off");
+        Require(controller.RouteKey(Key.Enter, Ui.Btn("Select", () => toggled=true)) && toggled, "A button activate");
+        controller.DriverDialog(); Capture(controller, "sdc-driver");
+        Require(controller.RouteKey(Key.Escape,null) && !controller.DialogOpen && controller.IsVisible,"B button dismiss");
+        controller.Navigate("mapping");
+        Require(controller.RouteKey(Key.Escape,null) && controller.Page=="home" && controller.IsVisible,"B returns to overview");
+        controller.Stop(); controller.Finish();
+        Ui.LoadTheme(true);
+        var manager = new DeckManager.ManagerWindow(() => { }, true);
+        Prepare(manager);
+        foreach (var page in new[] { "home", "drivers", "controllers", "fans", "overlay", "settings" })
+        {
+            manager.Navigate(page); Capture(manager, "manager-" + page);
+        }
+        manager.Navigate("home");
+        manager.Width = 850; manager.Height = 496;
+        Capture(manager, "manager-handheld");
+        Prepare(manager.Panel,372,638);
+        Capture(manager.Panel, "quick-settings");
+        manager.Panel.Navigate(Signal.PanelDown);
+        manager.Panel.Navigate(Signal.PanelBack);
+        Require(!manager.Panel.IsVisible,"Dismiss overlay by B");
+        manager.Stop(); manager.Finish();
+        // Fixture for layout coverage only. Production readings always come from Windows.
+        var oled = new DeckManager.ManagerState(DeckModel.Oled,
+            new DeckManager.SystemReadings(31,52,87,true,42,false,68,DeckManager.PowerMode.Balanced,
+                new DeckManager.FanState(DeckManager.FanMode.Firmware,false),2740,58,"Speakers (Steam Deck)",15.3), "Standard");
+        for (int i=0;i<48;i++)
+        {
+            oled.CpuHistory.Enqueue((int)(30 + 10*Math.Sin(i/3.0) + 6*Math.Sin(i*1.35)));
+            oled.RamHistory.Enqueue((int)(49 + Math.Cos(i/4.0)*3));
+        }
+        var populated = new DeckManager.ManagerWindow(() => { },oled);
+        Prepare(populated,850,496);
+        Capture(populated,"manager-sample");
+        populated.Navigate("drivers"); Capture(populated,"manager-oled-drivers");
+        Prepare(populated.Panel, 372,638);
+        Capture(populated.Panel,"overlay-sample");
+        populated.Stop(); populated.Finish();
+        app.Shutdown();
+    }
+
+    private static IEnumerable<T> Children<T>(DependencyObject source) where T:DependencyObject
+    {
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(source);i++)
+        {
+            var child=VisualTreeHelper.GetChild(source,i);
+            if(child is T instance) yield return instance;
+            foreach(var next in Children<T>(child)) yield return next;
+        }
+    }
+
+    private static void CheckDeck(ControllerWindow window)
+    {
+        var deck=Children<DeckView>(window).Single();
+        double scale=Math.Min(Math.Min(deck.MaxDrawingWidth,deck.ActualWidth-8)/800,deck.ActualHeight/342);
+        Point Position(double x,double y)=>new(deck.ActualWidth/2+(x-400)*scale,deck.ActualHeight/2+(y-171)*scale);
+        foreach (var (x,y,r,button) in new[]{ (663,111,31,DeckButton.R3),(708,76,15,DeckButton.X),
+            (737,47,15,DeckButton.Y),(766,76,15,DeckButton.B),(737,105,15,DeckButton.A) })
+        {
+            for (int dx=-r;dx<=r;dx++) for(int dy=-r;dy<=r;dy++)
+                if(dx*dx+dy*dy<=r*r) Require(deck.Find(Position(x+dx,y+dy))==button,"Incorrect click target "+button);
+        }
+        Require(deck.Find(Position(690,90))==DeckButton.None,"X and right stick require an unassigned gap");
+        Console.WriteLine("All visible right-stick and A/B/X/Y hit targets passed at scale "+scale);
+    }
+
+    private static void Prepare(Window window, double width = 1170, double height = 744)
+    {
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = -4500; window.Top = -4500;
+        window.ShowInTaskbar = false; window.ShowActivated = false;
+        window.Width = width; window.Height = height;
+        window.Show();
+    }
+
+    private static void Capture(Window window, string name)
+    {
+        window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        window.UpdateLayout();
+        var source = (FrameworkElement)window.Content;
+        double dpi = window.Width < 900 ? 144 : 96;
+        var rtb = new RenderTargetBitmap((int)Math.Round(window.ActualWidth * dpi / 96), (int)Math.Round(window.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
+        rtb.Render(source);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(rtb));
+        Directory.CreateDirectory("artifacts/screens");
+        using var stream = File.Create("artifacts/screens/" + name + ".png");
+        png.Save(stream);
+        Console.WriteLine($"Rendered {name} ({rtb.PixelWidth} × {rtb.PixelHeight}).");
+    }
+}

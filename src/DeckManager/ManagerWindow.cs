@@ -1,0 +1,135 @@
+namespace DeckManager;
+
+internal sealed partial class ManagerWindow : Shell
+{
+    private readonly ManagerState _state;
+    private readonly Action _exit;
+    private readonly MiniStats _hud;
+    private readonly OverlayHotkey? _hotkey;
+    private Action<SystemReadings>? _update;
+    private bool _shortcutAvailable = true;
+    public bool Busy { get; private set; }
+    protected override bool CanDismiss => !Busy;
+    internal QuickPanel Panel { get; }
+
+    public ManagerWindow(Action exit, bool preview = false) : this(exit, new ManagerState(preview)) { }
+
+    internal ManagerWindow(Action exit, ManagerState state)
+        : base("Deck Manager", "Windows tools", "DeckManager;component/Assets/DeckManager.ico", () => state.Settings.CloseToTray, exit)
+    {
+        _state = state; _exit = exit;
+        _hud = new MiniStats(state);
+        Panel = new QuickPanel(state, _hud, OpenPage);
+        state.Visible = () => IsVisible && WindowState != WindowState.Minimized || _hud.IsVisible || Panel.IsVisible;
+        state.Updated += () => { if (IsVisible || state.Preview) _update?.Invoke(_state.Current); };
+        state.Notice += message => { if (Panel.IsVisible) Panel.Hint(message); else Toast(message); };
+        state.Error += message => { if (Panel.IsVisible) Panel.Hint(message); else Toast(message, true); };
+        AddNav("home", "Overview", "dash");
+        AddNav("drivers", "Deck drivers", "driver");
+        AddNav("controllers", "Gamepad drivers", "game");
+        AddNav("fans", "Cooling", "fan");
+        AddNav("overlay", "Overlay", "panel");
+        AddNav("settings", "Settings", "settings", true);
+        AddNav("other", "SDC Controller", "game", true, () => Try(() => Suite.Request(Signal.ShowController)));
+        Navigate("home");
+        if (!state.Preview)
+        {
+            _hotkey = new OverlayHotkey(this, TogglePanel);
+            _shortcutAvailable = _hotkey.Register(state.Settings.Shortcut);
+            Closed += (_, _) => _hotkey.Dispose();
+            IsVisibleChanged += (_, _) => { if (IsVisible) state.Poll(); };
+        }
+    }
+
+    public void Stop()
+    {
+        _hotkey?.Dispose();
+        _state.Dispose();
+        Panel.Close(); _hud.Close();
+    }
+
+    public void HideOverlays()
+    {
+        Panel.DismissPanel();
+        _hud.Hide();
+    }
+
+    public void OpenPage(string page)
+    {
+        Reveal(); Navigate(page);
+    }
+
+    public void TogglePanel() => Try(Panel.Toggle);
+    public void ToggleHud()
+    {
+        Try(_hud.Toggle);
+        if (Page == "overlay" && !DialogOpen) RefreshPage();
+    }
+
+    protected override FrameworkElement BuildPage(string page)
+    {
+        _update = null;
+        var content = page switch
+        {
+            "home" => Home(),
+            "drivers" => Drivers(),
+            "controllers" => Controllers(),
+            "fans" => Fans(),
+            "overlay" => OverlaySettings(),
+            "settings" => Settings(),
+            _ => throw new ArgumentOutOfRangeException(nameof(page))
+        };
+        _update?.Invoke(_state.Current);
+        return content;
+    }
+
+    private FrameworkElement Settings()
+    {
+        return Stack(Card(Stack(
+            Head("Startup & background"), Divider(14),
+            Setting("Launch Deck Manager at sign-in", "Run quietly in the tray for the overlay shortcut.",
+                Switch("Launch Deck Manager at sign-in", Suite.StartsAtLogin(Suite.Manager), v => { Try(() => Suite.StartAtLogin(Suite.Manager, v)); RefreshPage(); })),
+            Divider(), Setting("Launch SDC at sign-in", "Receive input from the Deck’s ••• button.",
+                Switch("Launch SDC at sign-in", Suite.StartsAtLogin(Suite.Controller), v => { Try(() => Suite.StartAtLogin(Suite.Controller, v)); RefreshPage(); })),
+            Divider(), Setting("Close to tray", "Keep quick settings available after you close the window.",
+                Switch("Close to tray", _state.Settings.CloseToTray, v => { _state.Settings.CloseToTray = v; _state.Changed(); })))),
+            Card(Stack(Head("Windows settings"), Divider(14),
+                Setting("Sound", "Choose speakers, headset or microphone.", SettingsButton("ms-settings:sound")),
+                Divider(), Setting("Display", "Resolution, orientation, scaling and refresh rate.", SettingsButton("ms-settings:display")),
+                Divider(), Setting("Power & battery", "Configure Windows battery and sleep options.", SettingsButton("ms-settings:powersleep")),
+                Divider(), Setting("Bluetooth", "Pair headphones, a keyboard or a mouse.", SettingsButton("ms-settings:bluetooth")),
+                Divider(), Setting("Windows Update", "Check Windows for additional device drivers.", SettingsButton("ms-settings:windowsupdate")))).MarginOf(0, 16),
+            Card(Setting("Deck Manager 1.0.0", "Profiles, driver cache and local logs.",
+                Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
+                Btn("Exit", _exit, "exit", ghost:true).MarginOf(8)))).MarginOf(0,16));
+    }
+
+    private Button SettingsButton(string uri) => Btn("Open", () => Try(() => Suite.Open(uri)), "out");
+
+    private FrameworkElement OverlaySettings()
+    {
+        var prefs = _state.Settings;
+        Header(Head("Overlay", 29), Btn("Open quick settings", TogglePanel, "panel", true));
+        var key = Pick("Keyboard shortcut", OverlayHotkey.Choices[prefs.Shortcut], _ =>
+            Choose("Keyboard shortcut", OverlayHotkey.Choices.Select((s, i) => (i, s)), prefs.Shortcut, index =>
+            {
+                _shortcutAvailable = _hotkey?.Register(index) ?? true;
+                prefs.Shortcut = index; _state.Changed(); RefreshPage();
+            }), width: 196);
+        var panel = Card(Stack(Head("Quick settings"), Divider(14),
+            Setting("Deck shortcut", "Press ••• while SDC is running. Use the D-pad or left stick, A to select and B to close.",
+                Btn("Edit in SDC", () => Try(() => Suite.Request(Signal.EditOverlay)), "game")),
+            Divider(), Setting("Keyboard shortcut", _shortcutAvailable ? "Works when the main window is hidden." : "That shortcut is already in use. Choose another.", key),
+            Divider(), Setting("Panel position", "Opens on the active display.",
+                Segments(new[] { (true,"Left"), (false,"Right") }, prefs.OnLeft, value => { prefs.OnLeft = value; _state.Changed(); RefreshPage(); })),
+            Divider(), Columns(Range("Panel opacity", prefs.Opacity, 70, 100, v => { prefs.Opacity = v; _state.Changed(); if (Panel.IsVisible) Panel.Opacity = v/100.0; }),
+                Range("Volume & brightness step", prefs.Step, 1, 10, v => { prefs.Step = v; _state.Changed(); }), 34)));
+        string[] corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
+        return Stack(panel, Card(Stack(Setting("Stats overlay", "Pin a click-through strip with CPU, memory and available sensors.", Switch("Stats overlay", _hud.IsVisible, _ => ToggleHud())),
+            Divider(), Setting("Position", "Applies when you reopen the stats strip.",
+            Pick("Overlay corner", corners[prefs.HudCorner], _ => Choose("Overlay corner", corners.Select((s,i) => (i,s)), prefs.HudCorner, index =>
+            { prefs.HudCorner = index; _state.Changed(); RefreshPage(); }))))).MarginOf(0, 16),
+            Card(Sides(Note("Use borderless fullscreen or windowed mode. Exclusive fullscreen can hide desktop overlays. Deck Manager doesn’t modify game files or hook the game.", 14), null,
+                Ui.Icon("info", 20, Accent).MarginOf(0, 0, 14)), 17).MarginOf(0,16));
+    }
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>SDC</AssemblyName>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Deckshift.ico</ApplicationIcon>
+    <Description>Steam Deck controls for Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Include="System.IO" />
+    <Using Include="System.Windows" />
+    <Using Include="System.Windows.Controls" />
+    <Using Include="System.Windows.Media" />
+    <Using Include="Deckshift.Core" />
+    <Using Include="Deckshift.Desktop" />
+    <Using Include="static Deckshift.Desktop.Ui" />
+    <Resource Include="Assets\Deckshift.ico" />
+    <PackageReference Include="HidSharp" Version="2.6.4" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <ProjectReference Include="..\Deckshift.Desktop\Deckshift.Desktop.csproj" />
+    <None Include="..\..\artifacts\vendor\libVIIPER.dll" Link="libVIIPER.dll"
+          Condition="Exists('..\..\artifacts\vendor\libVIIPER.dll')" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

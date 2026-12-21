@@ -1,0 +1,110 @@
+using Microsoft.Win32;
+
+namespace Deckshift;
+
+public partial class App : Application
+{
+    private InstanceHub? _instance;
+    private ControllerWindow? _controller;
+    private Tray? _tray;
+    private ProfileStatus? _summary;
+    private bool _quitting;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        if (e.Args.Contains("--quit")) { Suite.Send(Signal.QuitController); Shutdown(); return; }
+        if (e.Args.Contains("--self-test"))
+        {
+            LoadTheme(false);
+            _controller = new ControllerWindow(ExitApp, true);
+            MainWindow = _controller;
+            Dispatcher.InvokeAsync(() =>
+            {
+                try
+                {
+                    _controller.CheckLayout("home", "mapping", "sticks", "pads", "profiles", "test", "settings");
+                    foreach (var kind in new[] { OutputKind.Xbox360, OutputKind.DualShock4, OutputKind.DualSense })
+                    {
+                        using var pad = new Windows.ViiperPad(kind, false);
+                        pad.Submit(default,.004f);
+                    }
+                    Shutdown(0);
+                }
+                catch (Exception ex) { Console.Error.WriteLine(ex); Shutdown(1); }
+            });
+            return;
+        }
+        _instance = new InstanceHub(Suite.Controller);
+        var requested = Suite.Requested(e.Args, Signal.ShowController);
+        bool hidden = e.Args.Contains("--tray");
+        if (!_instance.Owner)
+        {
+            if (!hidden) Suite.Send(requested);
+            Shutdown();
+            return;
+        }
+        LoadTheme(false);
+        _controller = new ControllerWindow(ExitApp);
+        MainWindow = _controller;
+        _tray = new Tray("SDC", _controller.Reveal, ExitApp,
+            ("Quick settings", () => _controller.Try(() => Suite.Request(Signal.TogglePanel))),
+            ("Next profile", _controller.NextProfile),
+            ("Pause / resume", _controller.TogglePause));
+        _controller.SentToTray += () => _tray.Hidden("SDC");
+        _controller.StatusText += _tray.Update;
+        _summary = new ProfileStatus();
+        _controller.ProfileText += _summary.Publish;
+        _controller.ProfileNotice += name => _tray.Notify("SDC · Profile", name);
+        _instance.Listen([Signal.ShowController, Signal.NextProfile, Signal.PreviousProfile, Signal.TogglePause, Signal.ControllerSetup, Signal.QuitController, Signal.EditOverlay], Handle);
+        SystemEvents.PowerModeChanged += PowerChanged;
+        SystemEvents.SessionSwitch += SessionChanged;
+        if (!hidden) Handle(requested);
+    }
+
+    private void Handle(Signal action)
+    {
+        if (_quitting || _controller == null) return;
+        switch (action)
+        {
+            case Signal.QuitController: ExitApp(); break;
+            case Signal.EditOverlay: _controller.EditOverlay(); break;
+            case Signal.TogglePause: _controller.TogglePause(); break;
+            case Signal.NextProfile: _controller.NextProfile(); break;
+            case Signal.PreviousProfile: _controller.PreviousProfile(); break;
+            case Signal.ControllerSetup: _controller.Reveal(); _controller.DriverDialog(); break;
+            default: _controller.Reveal(); break;
+        }
+    }
+
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode is PowerModes.Suspend or PowerModes.Resume)
+            Dispatcher.InvokeAsync(() => _controller?.Suspend(e.Mode == PowerModes.Suspend));
+    }
+
+    private void SessionChanged(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
+            Dispatcher.InvokeAsync(() => _controller?.Suspend(e.Reason == SessionSwitchReason.SessionLock));
+    }
+
+    private void ExitApp()
+    {
+        if (_quitting) return;
+        _quitting = true;
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        SystemEvents.PowerModeChanged -= PowerChanged;
+        SystemEvents.SessionSwitch -= SessionChanged;
+        _controller?.Stop();
+        _controller = null;
+        _tray?.Dispose();
+        _summary?.Dispose();
+        _instance?.Dispose();
+        base.OnExit(e);
+    }
+}

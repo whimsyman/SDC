@@ -1,0 +1,60 @@
+SDC + DECK MANAGER    /    WINDOWS x64    /    1.0.0
+
+FIRST RUN
+
+1. Install both apps on your Steam Deck. The two startup options run them
+   quietly at Windows sign-in. If you use the ZIP, extract the whole folder
+   and turn those options on in Deck Manager > Settings.
+
+2. Open Deck Manager > Deck drivers. Install missing or older Valve drivers.
+   Keep power connected and review each Windows prompt. Restart afterward.
+   No Wi-Fi yet? On another PC use Download all for your Deck model, copy
+   the folder to USB, then choose Use folder on the Deck.
+
+   OLED Bluetooth requires the BIOS included with SteamOS 3.6.9 or later.
+   See Valve's guide before changing operating systems.
+
+3. Open Deck Manager > Gamepad drivers. Set up USB/IP for Xbox, PS4 and PS5.
+   USB/IP is the only virtual bus needed for all three. Use signed drivers.
+   Leave test signing and Windows security settings unchanged.
+
+4. Open SDC and select Standard > Xbox 360 for a first test. Open Input
+   tester and check each control. Hold Steam to use the right pad and R2
+   here. Select Game Controllers to test the virtual output in Windows.
+   Select the output you want before opening Steam or the game.
+
+5. Check Steam > Settings > Controller. If you get two inputs per press,
+   try the Steam Input profile for Steam's native mapping or turn off
+   Steam Input in the individual game's controller properties for SDC.
+   Some games support Xbox input only. Avoid running two Deck mappers.
+
+CONTROLS
+
+Right pad or right stick       Move pointer in Desktop and these apps
+R2 or right pad click          Left click, hold to drag
+L2 or left pad click           Right click
+Left pad swipe                 Scroll
+D-pad / left stick             Navigate
+A / B / Y / X                  Select / back / Tab / keyboard
+Steam + X                      On-screen keyboard
+Steam + right pad and R2/L2    Temporary pointer and clicks
+Steam + R1                     Windows screenshot
+Three-dot button               Deck Manager quick settings
+Ctrl + Alt + D                 Keyboard shortcut for quick settings
+
+In the overlay use up/down to select, left/right to change, A to activate,
+and B to close. Use borderless fullscreen or windowed mode. True exclusive
+fullscreen can hide desktop overlays.
+
+Cooling defaults to the Deck firmware. Custom modes need the separate
+Steam Deck Tools Fan Control app. It is experimental and may conflict with
+anti-cheat. Read the Cooling page first and keep firmware control if unsure.
+Only run its Fan Control component alongside SDC. Sensor readings are
+optional and appear when available.
+
+Closing either app normally leaves it in the tray. Right-click its tray
+icon and choose Exit to quit. Pause SDC to release the Deck controls.
+Settings and logs are in %LOCALAPPDATA%\Deckshift.
+
+See README.md for details, hardware checks and links. This independent
+software is unsigned and has not been verified on a physical Deck.

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>..\Deckshift\app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\DeckManager.ico</ApplicationIcon>
+    <Description>Steam Deck drivers, cooling and quick settings for Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Include="System.IO" />
+    <Using Include="System.Windows" />
+    <Using Include="System.Windows.Controls" />
+    <Using Include="System.Windows.Media" />
+    <Using Include="Deckshift.Core" />
+    <Using Include="Deckshift.Desktop" />
+    <Using Include="static Deckshift.Desktop.Ui" />
+    <Resource Include="Assets\DeckManager.ico" />
+    <ProjectReference Include="..\Deckshift.Desktop\Deckshift.Desktop.csproj" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+</Project>
