@@ -30,7 +30,10 @@ internal sealed class ViiperPad : IVirtualPad
 
     // Static roots keep native callback delegates valid for late notifications during teardown.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<nuint, ViiperPad> Live = new();
-    private static readonly XboxFeedback XboxCallback = (handle, left, right) => Forward(handle, left, right);
+    private static readonly XboxFeedback XboxCallback = (handle, left, right) =>
+    {
+        if (Live.TryGetValue(handle, out var pad)) pad._motors.Xbox(left, right, Environment.TickCount64);
+    };
     private static readonly Ps4Feedback Ps4Callback = (handle, flags, small, large, _, _, _, _, _) =>
     {
         if ((flags & 1) != 0) Forward(handle, large, small);
@@ -197,7 +200,7 @@ internal sealed class VigemPad : IVirtualPad
         {
             _pad.AutoSubmitReport = false;
             if (_pad is IXbox360Controller xbox)
-                xbox.FeedbackReceived += (_, e) => _motors.Set(e.LargeMotor, e.SmallMotor, Environment.TickCount64);
+                xbox.FeedbackReceived += (_, e) => _motors.Xbox(e.LargeMotor, e.SmallMotor, Environment.TickCount64);
 #pragma warning disable CS0618 // ViGEm's legacy callback provides rumble without a second blocking reader.
             else if (_pad is IDualShock4Controller ps)
                 ps.FeedbackReceived += (_, e) => _motors.Set(e.LargeMotor, e.SmallMotor, Environment.TickCount64);

@@ -112,6 +112,28 @@ public sealed class HapticTests
     }
 
     [Fact]
+    public void ShortXboxEffectsSurviveResetsBetweenDeckSamples()
+    {
+        var game = new GameMotors();
+        game.Xbox(165, 70, 990);
+        game.Xbox(0, 0, 991);
+        game.Xbox(0, 0, 1004);
+        Assert.Equal(new MotorLevels(165, 70), game.Read(1006).Levels);
+        Assert.Equal(new MotorLevels(165, 70), game.Read(1029).Levels);
+        Assert.False(game.Read(1030).Levels.Active);
+        game.Xbox(180, 0, 1100);
+        game.Xbox(0, 210, 1103);
+        game.Xbox(0, 0, 1104);
+        Assert.Equal(new MotorLevels(0, 210), game.Read(1110).Levels);
+        game.Clear();
+        Assert.False(game.Read(1111).Levels.Active);
+        game.Xbox(11, 61, 1200);
+        Assert.Equal(new MotorLevels(11, 61), game.Read(1500).Levels);
+        game.Xbox(0, 0, 1501);
+        Assert.False(game.Read(1501).Levels.Active);
+    }
+
+    [Fact]
     public void DualSenseLedUpdateDoesNotStopVibrationAndStaleCommandsExpire()
     {
         var feed = new GameMotors();

@@ -17,7 +17,8 @@ public readonly record struct GameFeedback(MotorLevels Levels, HapticSource Sour
 // atomic word per lane. No device I/O, blocking calls or retained audio buffers on callbacks.
 public sealed class GameMotors
 {
-    private long _rumble, _leftCoil, _rightCoil;
+    private long _rumble, _leftCoil, _rightCoil, _xboxPulse;
+    private const int XboxPulseMs = 40;
     private const int SafetyMs = 12000;
     private const int ReleaseMs = 75;
     private static long Encode(MotorLevels value, long now) => (now << 16) | (uint)value.Packed;
@@ -26,6 +27,7 @@ public sealed class GameMotors
 
     public void Clear()
     {
+        Interlocked.Exchange(ref _xboxPulse, 0);
         Interlocked.Exchange(ref _rumble, 0);
         Interlocked.Exchange(ref _leftCoil, 0);
         Interlocked.Exchange(ref _rightCoil, 0);
@@ -33,6 +35,16 @@ public sealed class GameMotors
 
     public void Set(byte left, byte right, long now) =>
         Interlocked.Exchange(ref _rumble, Encode(new(left, right), now));
+
+    // XInput can send a zero immediately after a short effect, before the Deck's
+    // next input report. Retain the latest nonzero pair for one brief pulse.
+    // Further stops do not renew it. A new effect replaces both sides at once.
+    public void Xbox(byte left, byte right, long now)
+    {
+        if ((left | right) != 0)
+            Interlocked.Exchange(ref _xboxPulse, Encode(new(left, right), now));
+        Set(left, right, now);
+    }
 
     public void DualSense(byte flags0, byte flags3, byte large, byte small, long now)
     {
@@ -83,6 +95,11 @@ public sealed class GameMotors
     {
         long rumble = Interlocked.Read(ref _rumble);
         var motors = Age(rumble, now) < SafetyMs ? Levels(rumble) : default;
+        if (!motors.Active)
+        {
+            long last = Interlocked.Read(ref _xboxPulse);
+            if (Age(last, now) < XboxPulseMs) motors = Levels(last);
+        }
         var voice = new MotorLevels(Envelope(Interlocked.Read(ref _leftCoil), now),
             Envelope(Interlocked.Read(ref _rightCoil), now));
         return new(MotorLevels.Max(motors, voice), voice.Active ? HapticSource.DualSense : HapticSource.Game);
