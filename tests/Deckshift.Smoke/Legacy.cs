@@ -60,6 +60,10 @@ internal static partial class Program
                     Require(SpinWait.SpinUntil(() => pad.Motors != 0, 1500), "No DirectInput motor output.");
                     Console.WriteLine("Windows " + (periodic ? "sine" : "constant") + " feedback " + pad.Motors.ToString("X4"));
                     Require(pad.Motors == 0xa8a8, "Wrong DirectInput amplitude.");
+                    uint state = force.ReadState();
+                    Console.WriteLine($"DirectInput force feedback state 0x{state:X8}");
+                    const uint active = 0x10 | 0x40 | 0x100 | 0x400; // actuators, power, safety and user switches
+                    Require((state & active) == active, "Windows did not report powered, enabled actuators.");
                     force.Play(new MotorLevels(0, 160), 400, periodic);
                     Require(SpinWait.SpinUntil(() => pad.Motors == 0xa000, 300), "Directional DirectInput update " + pad.Motors.ToString("X4"));
                     force.Play(default);

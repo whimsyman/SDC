@@ -33,6 +33,9 @@ internal sealed class DirectInputForce : IDisposable
         void RunControlPanel();
         void InitializeDevice();
         [PreserveSig] int CreateEffect(in Guid id, in Effect data, out IEffect effect, nint outer);
+        void EnumEffects();
+        void GetEffectInfo();
+        [PreserveSig] int GetForceFeedbackState(out uint state);
     }
 
     [ComImport, Guid("E7E1F7C0-88D2-11D0-9AD0-00A0C9A06E35"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -147,6 +150,12 @@ internal sealed class DirectInputForce : IDisposable
             Marshal.ThrowExceptionForHR(device.SetDataFormat(format));
         }
         finally { Marshal.FreeHGlobal(data); }
+    }
+
+    internal uint ReadState()
+    {
+        Marshal.ThrowExceptionForHR(_device.GetForceFeedbackState(out uint state));
+        return state;
     }
 
     public void Play(MotorLevels levels, int durationMs = 320, bool periodic = false)

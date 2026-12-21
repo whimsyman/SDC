@@ -138,6 +138,7 @@ internal sealed partial class ControllerWindow
             if (live.Feedback.Error != null) return live.Feedback.Error;
             if (_config.Paused || _handoff || profile.Output == OutputKind.SteamInput)
                 return _config.Paused ? "Resume SDC to use feedback." : "Steam Input is in control.";
+            if (live.Connecting) return "Connecting the gamepad. Local feedback tests are available.";
             if (live.Feedback.Device == HapticDevice.None)
                 return _config.Source.Vibration ? "No compatible vibration interface found." : "Enable vibration under Input device.";
             if (live.LastGameAt == 0) return profile.Virtual ? "No game vibration received yet." : "Local effects in keyboard and mouse mode.";

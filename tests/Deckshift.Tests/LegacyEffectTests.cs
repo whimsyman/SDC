@@ -45,6 +45,24 @@ public sealed class LegacyEffectTests
     }
 
     [Fact]
+    public void DirectInputStateExposesPowerSwitchesAndFollowsDeviceCommands()
+    {
+        Span<byte> state = stackalloc byte[3];
+        Assert.True(_effects.StateReport(state, true));
+        Assert.Equal(0x1e, state[1]);
+        _effects.Write([LegacyEffects.Control, 5], 10);
+        Assert.True(_effects.StateReport(state));
+        Assert.Equal(0x1f, state[1]);
+        _effects.Write([LegacyEffects.Control, 6], 20);
+        _effects.Write([LegacyEffects.Control, 2], 30);
+        Assert.True(_effects.StateReport(state));
+        Assert.Equal(0x1c, state[1]);
+        _effects.Write([LegacyEffects.Control, 1], 40);
+        Assert.True(_effects.StateReport(state));
+        Assert.Equal(0x1e, state[1]);
+    }
+
+    [Fact]
     public void WindowsStyleConstantForceGatesAndExpiresCorrectly()
     {
         byte id = Create(1, 300, 80);

@@ -109,17 +109,20 @@ internal static class ForceDescriptor
         Begin(0x7d, LegacyEffects.Gain);
         Byte(0x7e); End();
 
+        // Windows DirectInput returns E_FAIL from GetForceFeedbackState when these
+        // two-byte HID maxima are 0xffff. The pool needs just 2048 bytes.
+        const int poolLimit = short.MaxValue;
         Begin(0xab, LegacyEffects.Create);
         EffectType(feature);
-        Put(0x05, 1); Usage(0x3b); Field(feature, 16, 1, 0, 65535);
+        Put(0x05, 1); Usage(0x3b); Field(feature, 16, 1, 0, poolLimit);
         End();
         Begin(0x89, LegacyEffects.Load);
         Index(feature);
         Select(0x8b, feature, 0x8c, 0x8d, 0x8e);
-        Usage(0xac); Field(feature, 16, 1, 0, 65535);
+        Usage(0xac); Field(feature, 16, 1, 0, poolLimit);
         End();
         Begin(0x7f, LegacyEffects.Pool);
-        Usage(0x80); Field(feature, 16, 1, 0, 65535);
+        Usage(0x80); Field(feature, 16, 1, 0, poolLimit);
         Byte(0x83, feature);
         Usage(0xa9); Usage(0xaa); Field(feature, 1, 2, 0, 1);
         Field(feature, 6, 1, 0, 63, 3);

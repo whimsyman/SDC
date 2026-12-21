@@ -21,7 +21,8 @@ FIRST RUN
 4. Open SDC and select Standard > Xbox for a first test. Open Input
    tester and check each control. Hold Steam to use the right pad and R2
    here. Select Game Controllers to test the virtual output in Windows.
-   Select the output you want before opening Steam or the game.
+   Select the output you want and give Windows a few seconds to detect it
+   before opening Steam or the game.
 
 5. Check Steam > Settings > Controller. If you get two inputs per press,
    try the Steam Input profile for Steam's native mapping or turn off

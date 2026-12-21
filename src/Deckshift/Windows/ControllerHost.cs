@@ -7,7 +7,7 @@ internal sealed record Plan(Profile Profile, Calibration Calibration, DriverProb
     PointerSettings? Pointer = null);
 internal sealed record LiveState(bool Connected = false, bool Active = false, string? Backend = null, string? Error = null,
     int Rate = 0, DeckState Raw = default, MappedFrame Output = default, long Updated = 0,
-    HapticStatus Feedback = default, GameFeedback RecentGame = default, long LastGameAt = 0);
+    HapticStatus Feedback = default, GameFeedback RecentGame = default, long LastGameAt = 0, bool Connecting = false);
 
 internal sealed class ControllerHost : IDisposable
 {
@@ -17,7 +17,10 @@ internal sealed class ControllerHost : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly PanelLease _overlay = new();
     private readonly Func<IDeckConnection?> _open;
-    private readonly Func<OutputKind, DriverProbe, IVirtualPad> _create;
+    private readonly Func<OutputKind, DriverProbe, CancellationToken, IVirtualPad> _create;
+    private Task<IVirtualPad>? _attaching;
+    private CancellationTokenSource? _attachStop;
+    private Task _retiring = Task.CompletedTask;
     private readonly Func<MappedFrame, bool> _desktop;
     private readonly DesktopOutput _sender = new();
     private volatile Plan _plan;
@@ -35,21 +38,62 @@ internal sealed class ControllerHost : IDisposable
     {
         _plan = initial;
         _open = open ?? DeckTransport.Open;
-        _create = create ?? CreatePad;
+        _create = create == null ? CreatePad : (mode, drivers, _) => create(mode, drivers);
         _desktop = desktop ?? (frame => _sender.Send(frame));
         _worker = new Thread(Work) { Name = "Deck input", IsBackground = true };
         _worker.Start();
     }
 
-    private static IVirtualPad CreatePad(OutputKind mode, DriverProbe drivers)
+    private static IVirtualPad CreatePad(OutputKind mode, DriverProbe drivers, CancellationToken cancellation)
     {
-        if (mode is OutputKind.PlayStation2 or OutputKind.PlayStation3) return new LegacyPad(mode);
+        if (mode is OutputKind.PlayStation2 or OutputKind.PlayStation3) return new LegacyPad(mode, cancellation: cancellation);
         if (mode is OutputKind.Xbox360 or OutputKind.DualShock4 && drivers.ViGEm)
         {
             try { return new VigemPad(mode); }
             catch (Exception ex) when (drivers.UsbIp) { Suite.Log("ViGEmBus unavailable. Trying USB/IP. " + ex.Message); }
         }
         return new ViiperPad(mode);
+    }
+
+    // Only the input thread owns the pending operation. Driver calls can take seconds.
+    // Keep reading the Deck, and never attach two pads at once during profile changes.
+    private IVirtualPad? PollAttachment(OutputKind mode, DriverProbe drivers)
+    {
+        if (!_retiring.IsCompleted) return null;
+        if (_attaching == null)
+        {
+            _attachStop = new();
+            var token = _attachStop.Token;
+            _attaching = Task.Factory.StartNew(() => _create(mode, drivers, token),
+                token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+        if (!_attaching.IsCompleted) return null;
+        var ready = _attaching;
+        _attaching = null;
+        _attachStop!.Dispose();
+        _attachStop = null;
+        return ready.GetAwaiter().GetResult();
+    }
+
+    private void CancelAttachment()
+    {
+        if (_attaching == null) return;
+        var pending = _attaching;
+        var stop = _attachStop!;
+        _attachStop = null;
+        _attaching = null;
+        stop.Cancel();
+        _retiring = Task.Run(async () =>
+        {
+            try
+            {
+                IVirtualPad? pad = await pending.ConfigureAwait(false);
+                Release(ref pad);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Suite.Log("Canceled controller setup. " + ex.Message); }
+            finally { stop.Dispose(); }
+        });
     }
 
     public void Apply(Plan plan)
@@ -181,35 +225,49 @@ internal sealed class ControllerHost : IDisposable
                     wasPanel = inPanel;
                     if (controlsChanged || desired != connectedMode)
                     {
-                        retryAt = 0;
-                        issue = null;
                         if (!wantsOutput || desired != connectedMode)
                         {
+                            retryAt = 0;
+                            issue = null;
+                            CancelAttachment();
                             if (claimed) { Restore(device, ref writer); claimed = false; }
                             Release(ref target);
-                            connectedMode = null;
+                            connectedMode = desired;
                             feedback = new HapticMixer();
                         }
                         previous = plan;
                     }
                 }
-                if (wantsOutput && !claimed && now >= retryAt)
+                bool needsPad = wantsOutput && desired != OutputKind.KeyboardMouse;
+                if (needsPad && target == null && now >= retryAt)
                 {
                     try
                     {
-                        if (desired != OutputKind.KeyboardMouse) target = _create(profile.Output, plan.Drivers);
-                        connectedMode = desired;
-                        claimed = true;
-                        device.BeginFeedback();
-                        lastWatchdog = 0;
-                        issue = null;
+                        target = PollAttachment(profile.Output, plan.Drivers);
+                        if (retryAt != 0) { issue = null; retryAt = 0; }
                     }
                     catch (Exception ex)
                     {
                         issue = "Controller setup failed. " + ex.Message;
                         Suite.Log(issue);
-                        retryAt = now + 5000;
+                        retryAt = Environment.TickCount64 + 5000;
                     }
+                }
+                // Navigation, mouse and local haptics work during virtual device setup.
+                // In a game leave firmware controls available until the output exists.
+                bool mapInput = wantsOutput && (!needsPad || target != null || plan.Focus != FocusMode.Game || inPanel);
+                if (mapInput && !claimed)
+                {
+                    claimed = true;
+                    device.BeginFeedback();
+                    lastWatchdog = 0;
+                }
+                else if (!mapInput && claimed)
+                {
+                    _desktop(default);
+                    Restore(device, ref writer);
+                    claimed = false;
+                    feedback = new HapticMixer();
                 }
                 if (claimed && writer == null && device.FeedbackDevice != HapticDevice.None)
                 {
@@ -286,13 +344,15 @@ internal sealed class ControllerHost : IDisposable
                 if (now - lastDisplay >= 15 || controlsChanged)
                 {
                     _live = new(true, claimed, target?.Backend ?? (claimed ? "Windows" : null), issue, rate, raw, mapped, now,
-                        feedback.Status with { Error = writer?.Error }, recentGame, lastGameAt);
+                        feedback.Status with { Error = writer?.Error }, recentGame, lastGameAt,
+                        Connecting: needsPad && target == null && retryAt == 0);
                     lastDisplay = now;
                 }
             }
         }
         finally
         {
+            CancelAttachment();
             _desktop(default);
             if (claimed) Restore(device, ref writer);
             Release(ref target);
@@ -335,6 +395,7 @@ internal sealed class ControllerHost : IDisposable
         _wake.Set();
         if (_worker.Join(1800))
         {
+            _retiring.Wait(600);
             _wake.Dispose();
             _overlay.Dispose();
         }

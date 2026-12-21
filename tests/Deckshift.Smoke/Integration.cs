@@ -27,6 +27,8 @@ internal static partial class Program
             Require(ControllerWindow.DescribeOutput(frame,p)=="On-screen keyboard","Steam+X layer");
         }
         ControllerSession();
+        PendingAttachment();
+        ConnectingDesktop();
         FeedbackSession();
         ExternalSession();
         var data=new Hardware();
@@ -158,6 +160,64 @@ internal static partial class Program
         public void Submit(in MappedFrame f, float seconds)=> Events.Enqueue(f);
         public void Dispose()=>Disposed=true;
     }
+    private static void PendingAttachment()
+    {
+        var input = new SimulatedDeck();
+        input.Set(DeckButton.X);
+        var output = new SimulatedPad(OutputKind.PlayStation2);
+        var plan = new Plan(new Profile { Output = OutputKind.PlayStation2 }, new(), new(true, false), false, false, FocusMode.Game);
+        using var entered = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        using var worker = new ControllerHost(plan, () => input, (_, _) =>
+        {
+            entered.Set();
+            finish.Wait(3000);
+            return output;
+        }, _ => true);
+        Require(entered.Wait(2000), "Simulated attach did not start.");
+        input.Set();
+        worker.Apply(plan with { Handoff = true });
+        Require(SpinWait.SpinUntil(() => worker.Live.Connected && !worker.Live.Connecting && worker.Live.Raw.Buttons == 0, 1200),
+            "Waiting for the driver blocked Steam handoff.");
+        finish.Set();
+        Require(SpinWait.SpinUntil(() => output.Disposed && worker.Live.Connected, 2000), "Attach cancellation.");
+        Require(!worker.Live.Active && input.Features.IsEmpty && output.Events.All(x => x.Buttons == 0),
+            "Pending connection claimed input or sent a stale button after handoff.");
+        Console.WriteLine("Windows controller attachment canceled cleanly during Steam handoff.");
+    }
+
+    private static void ConnectingDesktop()
+    {
+        var input = new SimulatedDeck();
+        var pad = new SimulatedPad(OutputKind.PlayStation3);
+        var plan = new Plan(new Profile { Output = OutputKind.PlayStation3 }, new(), new(true, false), false, false, FocusMode.Settings);
+        using var finish = new ManualResetEventSlim();
+        var events = new ConcurrentQueue<MappedFrame>();
+        int attempts = 0;
+        using var worker = new ControllerHost(plan, () => input, (_, _) =>
+        {
+            Interlocked.Increment(ref attempts);
+            finish.Wait(6000);
+            return pad;
+        }, f => { events.Enqueue(f); return true; });
+        void Await(Func<bool> check, string message) => Require(SpinWait.SpinUntil(check, 1800), message);
+        Await(() => worker.Live is { Active: true, Connecting: true } && Volatile.Read(ref attempts) == 1, "No pending setup.");
+        input.Set(r: 1);
+        Await(() => events.LastOrDefault().Keys.Has(1), "No click during setup.");
+        events.Clear();
+        worker.Apply(plan with { Profile = SettingsFile.Clone(plan.Profile) });
+        Await(() => events.Count >= 5, "Pointer stalled while connecting.");
+        Require(events.All(e => e.Keys.Has(1)), "Lost drag while attaching.");
+        worker.TestRumble(HapticSide.Left);
+        Await(() => input.Features.Any(f => f[1] == 0xeb && f[6] != 0), "No local feedback during setup.");
+        worker.Apply(plan with { Paused = true });
+        Await(() => !worker.Live.Connected && events.LastOrDefault().Keys == default, "Cannot pause during setup.");
+        finish.Set();
+        Await(() => pad.Disposed, "Late controller was kept alive.");
+        Require(attempts == 1 && pad.Events.All(f => f.Buttons == 0), "Duplicate attachment or stale input.");
+        Console.WriteLine("Pointer drag, local vibration, pause and cleanup during delayed driver setup passed.");
+    }
+
     private static void FeedbackSession()
     {
         var device = new SimulatedDeck();

@@ -34,6 +34,10 @@ internal static partial class Program
         controller.Width = 850; controller.Height = 496;
         Capture(controller, "sdc-handheld");
         CheckDeck(controller);
+        controller.RenderLive(new LiveState(true, true, "Windows", Connecting: true));
+        Capture(controller, "sdc-connecting");
+        Require(Children<TextBlock>(controller).Any(t => t.Text.StartsWith("Connecting ")), "Missing gamepad setup status.");
+        controller.RenderLive(new LiveState());
         controller.ShowFeel(false); Capture(controller, "pointer-handheld");
         Button FindButton(string name) => Children<Button>(controller).First(x =>
             System.Windows.Automation.AutomationProperties.GetName(x) == name);

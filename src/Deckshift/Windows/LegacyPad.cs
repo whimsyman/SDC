@@ -29,7 +29,7 @@ internal sealed class LegacyPad : IVirtualPad
     public void ClearFeedback() { lock (_sync) _effects.Stop(); }
     internal int Port { get; }
 
-    public LegacyPad(OutputKind kind, bool attach = true)
+    public LegacyPad(OutputKind kind, bool attach = true, CancellationToken cancellation = default)
     {
         _pad = new LegacyReport(kind);
         _report = new byte[_pad.Length];
@@ -37,11 +37,11 @@ internal sealed class LegacyPad : IVirtualPad
         _listener.Start(1);
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _server = Task.Run(Serve);
-        try { if (attach) Attach(); }
+        try { if (attach) Attach(cancellation); }
         catch { Dispose(); throw; }
     }
 
-    private void Attach()
+    private void Attach(CancellationToken cancellation)
     {
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "USBip");
         var exe = Path.Combine(folder, "usbip.exe");
@@ -50,12 +50,20 @@ internal sealed class LegacyPad : IVirtualPad
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder,
             RedirectStandardOutput = true, RedirectStandardError = true,
-            ArgumentList = { "--tcp-port", Port.ToString(), "attach", "-r", "127.0.0.1", "-b", BusId, "--once", "--terse" }
+            ArgumentList = { "--tcp-port", Port.ToString(), "attach", "-r", "127.0.0.1", "-b", BusId,
+                "--once", "--terse", "--receive-mode", "low-latency" }
         };
+        cancellation.ThrowIfCancellationRequested();
         using var process = Process.Start(command) ?? throw new IOException("Couldn’t start USB/IP.");
-        if (!process.WaitForExit(4500))
+        // The signed client may pause before opening its loopback connection.
+        // This runs off the input thread and can be interrupted on handoff or exit.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        try { process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException)
         {
-            process.Kill();
+            if (!process.HasExited) process.Kill();
+            cancellation.ThrowIfCancellationRequested();
             throw new IOException("USB/IP didn’t attach in time. Reconnect in Settings.");
         }
         if (process.ExitCode != 0)
@@ -181,7 +189,11 @@ internal sealed class LegacyPad : IVirtualPad
 
     private int WriteEffect(ReadOnlySpan<byte> report)
     {
-        lock (_sync) return _effects.Write(report, Environment.TickCount64) ? 0 : -1;
+        lock (_sync)
+            if (!_effects.Write(report, Environment.TickCount64)) return -1;
+        // Send the next status report without waiting for an idle input poll.
+        _changed.Set();
+        return 0;
     }
 
     private int Control(ReadOnlySpan<byte> setup, Span<byte> data, ReadOnlySpan<byte> payload)

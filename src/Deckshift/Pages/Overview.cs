@@ -46,7 +46,7 @@ internal sealed partial class ControllerWindow
         string? last = null;
         _status = () =>
         {
-            var current = $"{_config.Paused}-{_state.Connected}-{_state.Active}-{_state.Error}-{_state.Backend}-{_drivers}-{_handoff}-{_steam}-{Effective.Id}";
+            var current = $"{_config.Paused}-{_state.Connected}-{_state.Active}-{_state.Connecting}-{_state.Error}-{_state.Backend}-{_drivers}-{_handoff}-{_steam}-{Effective.Id}";
             if (last == current) return;
             last = current;
             state.Content = _config.Paused ? Badge("Paused", "Low")
@@ -75,6 +75,9 @@ internal sealed partial class ControllerWindow
             (title, detail, icon, button, action) = ("Steam Input handoff", "SDC leaves the Deck controls to Steam. Choose a gamepad profile to emulate a controller.", "game", "Settings", () => Navigate("settings"));
         else if (_state.Error != null)
             (title, detail, icon, button, action) = ("Check the controller", _state.Error, "warning", "Reconnect", () => _host?.Reconnect());
+        else if (_state.Connecting)
+            (title, detail, icon, button, action) = ("Connecting " + Labels.Describe(Effective.Output),
+                "Windows is setting up the gamepad. You can still use the pointer and test buttons.", "game", "Test inputs", () => Navigate("test"));
         else if (!_state.Connected && _config.Source.External)
             (title, detail, icon, button, action) = ("Waiting for the selected gamepad", "Reconnect it in the same USB port or switch back to the built-in controls.", "game", "Choose input", InputDialog);
         else if (!_drivers.CanOutput(Effective.Output))

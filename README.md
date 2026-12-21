@@ -1,6 +1,6 @@
 # SDC and Deck Manager for Windows
 
-**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.2.0/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.2.0/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.2.0)
+**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.2.1/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.2.1/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.2.1)
 
 **One installer sets up both apps** for Steam Deck LCD and OLED running Windows x64. Each app can start in the tray at sign-in. Both startup options are checked by default. Choose the device drivers separately in Deck Manager.
 
@@ -11,7 +11,7 @@
 
 **Upgrading from v1.0.0?** Exit both tray apps and run the new installer once. Starting with v1.1.0, both apps share [automatic release downloads](#app-updates). Your existing profiles stay in place.
 
-**New in 1.2.0** · [Tune mouse movement and haptics](#mouse-and-haptics), test each side separately and adjust vibration in the ••• overlay. On v1.1.0, open **Settings → App updates → Check now** with prereleases enabled.
+**New in 1.2.1** · [Tune mouse movement and haptics](#mouse-and-haptics), test each side separately and adjust vibration in the ••• overlay. On v1.1.0, open **Settings → App updates → Check now** with prereleases enabled.
 
 This independent, unsigned preview was tested on a Windows PC with simulated Deck input and live virtual Windows XInput, HID and DirectInput devices. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
 
@@ -32,7 +32,7 @@ This independent, unsigned preview was tested on a Windows PC with simulated Dec
 2. Open **Deck Manager → Deck drivers**. Review the detected hardware. Select **Install** for missing or older packages. Save work, connect AC power, approve each Windows or vendor prompt, and restart after setup. Use **Refresh** to check versions. Windows may keep an existing driver.
 3. Open **Deck Manager → Gamepad drivers**. For all five gamepad modes, select **Set up** for USB/IP. Review the signed third-party installer before continuing. Keep its default folder for PS2 and PS3. Restart if prompted. Desktop, Vice City PC keys and Steam Input work without this driver.
 4. Open **SDC → Overview**. Select **Standard** and **Xbox** for the first test. Check the physical controls in **Input tester**. Then open **Game Controllers** and select a device's properties to test the virtual output while that window has focus.
-5. Choose an output before starting a game. Reopen the game if it only discovers controllers at launch. In Steam, check **Settings → Controller**. If a game sees the Deck twice, choose the Steam Input profile for Steam's mapping or try disabling Steam Input for that game when using SDC.
+5. Choose an output and give Windows a few seconds to detect it before starting a game. Reopen the game if it only discovers controllers at launch. In Steam, check **Settings → Controller**. If a game sees the Deck twice, choose the Steam Input profile for Steam's mapping or try disabling Steam Input for that game when using SDC.
 
 The portable ZIP contains both apps and their runtimes. Extract the whole folder before starting either app. Keep SDC.exe, DeckManager.exe, libVIIPER.dll and Drivers together. Turn on both sign-in switches in Deck Manager settings for the portable version. Disable them before deleting or moving the portable folder.
 
@@ -204,7 +204,7 @@ dotnet run --project tests/Deckshift.Smoke -c Release -- --native --integration 
 
 The native test creates the Xbox, PS4 and PS5 devices with OS attachment turned off. Integration tests send PS2 and PS3 reports through a local [USB/IP](https://docs.kernel.org/usb/usbip_protocol.html) test connection. Windows events go to a recording sink. Screens are rendered offscreen. The optional --drivers switch takes a folder of original Valve ZIPs, checks the catalog and extracts every installer into an isolated temporary directory without running it. Both app executables also accept --self-test for hidden startup and resource checks.
 
-Close games and disconnect physical gamepads before the opt-in device tests. **--legacy-devices** temporarily attaches PS2 and PS3 gamepads with the installed USB/IP client, checks HID input and runs real DirectInput effects. **--feedback-devices** attaches Xbox 360, PS4 and PS5 devices in turn and tests motor commands through Windows. The native loopback test also checks speaker isolation and the DualSense haptics callback. **--update-audit** downloads and verifies both public packages as an older client in a temporary directory without executing them.
+Close games and disconnect physical gamepads before the opt-in device tests. **--legacy-devices** temporarily attaches PS2 and PS3 gamepads with the installed USB/IP client, checks HID input and verifies DirectInput effects, motor state and stops. **--feedback-devices** attaches Xbox 360, PS4 and PS5 devices in turn and tests motor commands through Windows. The native loopback test also checks speaker isolation and the DualSense haptics callback. **--update-audit** downloads and verifies both public packages as an older client in a temporary directory without executing them.
 
 On a separate development PC without a Deck connected, tests/Check-Tray.ps1 starts both apps in the tray, checks single-instance behavior and profile publication, then requests clean shutdown. The optional --download smoke test downloads and verifies Valve's AMD codec package without installing it.
 

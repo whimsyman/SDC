@@ -50,7 +50,9 @@ public sealed class LegacyEffects
         if (!force && !_changed || data.Length < 3) return false;
         _changed = false;
         data[0] = State;
-        data[1] = (byte)(0x14 | (_enabled ? 2 : 0) | (_paused ? 1 : 0));
+        // The virtual pad has power and both switches on. DirectInput treats a
+        // cleared user switch as feedback being unavailable even with motors enabled.
+        data[1] = (byte)(0x1c | (_enabled ? 2 : 0) | (_paused ? 1 : 0));
         data[2] = (byte)((_stateId << 1) | (_slots[_stateId]?.Playing == true ? 1 : 0));
         return true;
     }

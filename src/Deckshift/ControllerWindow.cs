@@ -91,7 +91,7 @@ internal sealed partial class ControllerWindow : Shell
     internal void RenderLive(LiveState current)
     {
         bool status = _state.Connected != current.Connected || _state.Active != current.Active ||
-            _state.Error != current.Error || _state.Backend != current.Backend;
+            _state.Error != current.Error || _state.Backend != current.Backend || _state.Connecting != current.Connecting;
         _state = current;
         if (status) _status?.Invoke();
         _render?.Invoke(_state);
@@ -132,6 +132,7 @@ internal sealed partial class ControllerWindow : Shell
         _status?.Invoke();
         PublishProfile();
         StatusText?.Invoke("SDC · " + (_config.Paused ? "Paused" : _handoff ? "Steam Input" :
+            _host?.Live.Connecting == true ? "Connecting " + Labels.Describe(Effective.Output) :
             _host?.Live.Connected == true ? Effective.Name + " · " + Labels.Describe(Effective.Output) : "Waiting for " + _config.Source.Name));
     }
 
