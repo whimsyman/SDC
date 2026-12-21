@@ -70,6 +70,11 @@ try {
     }
     Copy-Item -LiteralPath 'packaging/Notices' -Recurse -Destination $Stage
     Copy-Item -LiteralPath 'packaging/Start here.txt','README.md' -Destination $Stage
+    foreach ($base in @($Stage,$Source)) {
+        $screens = Join-Path $base 'docs/screens'
+        $null = New-Item -ItemType Directory -Force -Path $screens
+        Copy-Item -LiteralPath 'docs/screens/sdc.png','docs/screens/deck-manager.png','docs/screens/quick-settings.png' -Destination $screens
+    }
     Test-StandaloneApps $Stage
     New-ReleaseArchive $Stage 'SDC-Portable-x64.zip'
     & $Compiler "/DStage=$Stage" /Q (Join-Path $PSScriptRoot 'Deckshift.iss')

@@ -1,10 +1,30 @@
 # SDC and Deck Manager for Windows
 
-Two native Windows x64 apps for Steam Deck LCD and OLED. SDC handles input and game profiles. Deck Manager handles Windows drivers, cooling, quick settings and the stats strip. This is an independent 1.0.0 test build. It has been exercised on a Windows PC with simulated Deck input. The physical handheld and game checks below are still required.
+**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.0.0/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.0.0/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.0.0)
+
+**One installer sets up both apps** for Steam Deck LCD and OLED running Windows x64. Each app can start in the tray at sign-in. Both startup options are checked by default. Choose the device drivers separately in Deck Manager.
+
+| App | What it does |
+| --- | --- |
+| **SDC** | Remap the built-in controls, assign profiles to games and switch between Xbox 360, PS4, PS5, desktop controls and Steam Input. |
+| **Deck Manager** | Install Valve drivers, adjust volume, brightness and power, and open quick settings with **•••** or **Ctrl + Alt + D**. Custom cooling uses an optional provider. |
+
+This independent, unsigned test build was tested on a Windows PC with simulated Deck input. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
+
+![SDC controller overview with the Xbox, PS4 and PS5 output switch](docs/screens/sdc.png)
+
+<details>
+<summary>Preview Deck Manager and quick settings with sample readings</summary>
+
+![Deck Manager showing CPU, memory, battery, device controls and driver setup](docs/screens/deck-manager.png)
+
+<img src="docs/screens/quick-settings.png" width="372" alt="Quick settings panel with volume, brightness, power, cooling and SDC profile controls">
+
+</details>
 
 ## Get started
 
-1. On the Deck, run **SDC-Setup-x64.exe**. Both apps are selected to launch in the background at Windows sign-in. Setup installs per user and leaves device drivers alone. This local build does not have an Authenticode signing certificate. Use the included checksums to check for file changes. Keep Windows security enabled.
+1. On the Deck, run **SDC-Setup-x64.exe** once. It installs SDC and Deck Manager for your Windows account. Use the included checksums to check for file changes. Keep Windows security enabled.
 2. Open **Deck Manager → Deck drivers**. Review the detected hardware. Select **Install** for missing or older packages. Save work, connect AC power, approve each Windows or vendor prompt, and restart after setup. Use **Refresh** to check versions. Windows may keep an existing driver.
 3. Open **Deck Manager → Gamepad drivers**. For Xbox 360, PS4 and PS5 modes, select **Set up** for USB/IP. Review the signed third-party installer before continuing. Restart if prompted. The **Desktop** and **Steam Input** profiles work without this driver.
 4. Open **SDC → Overview**. Select **Standard** and **Xbox 360** for the first test. Check the physical controls in **Input tester**. Then open **Game Controllers** and select a device's properties to test the virtual output while that window has focus.
