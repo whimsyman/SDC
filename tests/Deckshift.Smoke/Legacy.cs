@@ -18,6 +18,7 @@ internal static partial class Program
             Require(Find() == null, "Close other test devices first.");
             using (var pad = new LegacyPad(mode))
             {
+                Console.WriteLine($"SDC temporary loopback device {pad.Port}/1-1.");
                 Require(SpinWait.SpinUntil(() => Find() != null, 12000), "Windows did not enumerate " + format.Name);
                 var device = Find()!;
                 Console.WriteLine("Windows found " + device.GetProductName() + ", report size " + device.GetMaxInputReportLength());

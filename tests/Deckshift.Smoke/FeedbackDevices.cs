@@ -77,6 +77,7 @@ internal static partial class Program
         Require(Slots().Length == 0, "Disconnect XInput pads before running this test.");
         using (var pad = new ViiperPad(OutputKind.Xbox360))
         {
+            if (pad.Port != 0) Console.WriteLine($"SDC temporary loopback device {pad.Port}/{pad.Bus}-1.");
             Require(SpinWait.SpinUntil(() => Slots().Length == 1, 12000), "XInput did not enumerate.");
             uint slot = Slots().Single();
             pad.Submit(new MappedFrame { LeftTrigger = 0.09f, RightTrigger = 0.06f }, .004f);
@@ -105,6 +106,7 @@ internal static partial class Program
             Require(Find() == null, "Disconnect Sony pads before this test.");
             using (var pad = new ViiperPad(mode))
             {
+                if (pad.Port != 0) Console.WriteLine($"SDC temporary loopback device {pad.Port}/{pad.Bus}-1.");
                 Require(SpinWait.SpinUntil(() => Find() != null, 12000), "Missing virtual " + mode);
                 var device = Find()!;
                 using var hid = device.Open();

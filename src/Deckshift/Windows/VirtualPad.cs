@@ -20,6 +20,7 @@ internal sealed class ViiperPad : IVirtualPad
     private readonly PlayStationReports _ps = new();
     private nuint _server, _pad;
     private uint _bus;
+    private readonly UsbIpConnection? _connection;
     private readonly GameMotors _motors = new();
     private bool _haptics;
     public string Backend => "USB/IP";
@@ -55,12 +56,15 @@ internal sealed class ViiperPad : IVirtualPad
 
     internal uint Bus => _bus;
 
-    public ViiperPad(OutputKind mode, bool attach = true, ushort loopbackTestPort = 0)
+    internal int Port => _connection?.Port ?? 0;
+    public ViiperPad(OutputKind mode, bool attach = true, ushort loopbackTestPort = 0, CancellationToken cancellation = default)
     {
         _mode = mode;
-        // Only expose the in-process USB bus on loopback, with an OS-assigned port.
-        var server = new ServerConfig { Address = $"127.0.0.1:{(attach ? 0 : loopbackTestPort)}", Timeout = 5000, HandlerTimeout = 5000, Flush = 1 };
-        byte connect = attach ? (byte)1 : (byte)0;
+        // Keep VIIPER's native route for existing installs without the bundled CLI.
+        bool managed = attach && UsbIpConnection.Available;
+        ushort port = managed ? UsbIpConnection.SelectLoopbackPort() : attach ? (ushort)0 : loopbackTestPort;
+        var server = new ServerConfig { Address = $"127.0.0.1:{port}", Timeout = 5000, HandlerTimeout = 5000, Flush = 1 };
+        byte connect = attach && !managed ? (byte)1 : (byte)0;
         try
         {
             if (NewUSBServer(ref server, out _server, 0) == 0) throw new IOException("Couldn’t start the local USB bus.");
@@ -89,6 +93,7 @@ internal sealed class ViiperPad : IVirtualPad
                 if (!_haptics) Suite.Log("DualSense haptic channel unavailable. Standard rumble is still active.");
             }
             Submit(default, .004f);
+            if (managed) _connection = UsbIpConnection.Attach(port, bus, cancellation);
         }
         catch
         {
@@ -118,6 +123,7 @@ internal sealed class ViiperPad : IVirtualPad
         }
         if (_server != 0)
         {
+            _connection?.Dispose();
             // Version 1.0.1 only closes the listener in CloseUSBServer. Release the
             // process-wide bus ID and attached device contexts before closing it.
             if (_bus != 0) RemoveUSBBus(_server, _bus);

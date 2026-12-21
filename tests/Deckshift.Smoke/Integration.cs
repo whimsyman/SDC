@@ -16,6 +16,15 @@ internal static partial class Program
 
     private static void Integration()
     {
+        const string listing = "Port 01: device in use\r\n    -> usbip://127.0.0.1:52101/1-1\r\n" +
+            "Port 03: device in use\r\n    -> usbip://127.0.0.1:52102/2-1\r\n";
+        Require(UsbIpConnection.Matches(listing, 1, 52101, "1-1") &&
+            UsbIpConnection.Matches(listing, 3, 52102, "2-1") &&
+            !UsbIpConnection.Matches(listing, 1, 52102, "2-1") &&
+            !UsbIpConnection.Matches(listing, 3, 52102, "1-1") &&
+            !UsbIpConnection.Matches(listing, 1, 5210, "1-1") &&
+            !UsbIpConnection.Matches(listing.Replace("127.0.0.1", "192.0.2.1"), 1, 52101, "1-1"),
+            "USB/IP cleanup must match the hub port, server address and bus ID.");
         DesktopEvents();
         LegacyLoopback();
         foreach(var kind in new[]{OutputKind.Xbox360, OutputKind.PlayStation2, OutputKind.PlayStation3, OutputKind.DualShock4, OutputKind.DualSense})

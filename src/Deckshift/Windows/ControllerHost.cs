@@ -52,7 +52,7 @@ internal sealed class ControllerHost : IDisposable
             try { return new VigemPad(mode); }
             catch (Exception ex) when (drivers.UsbIp) { Suite.Log("ViGEmBus unavailable. Trying USB/IP. " + ex.Message); }
         }
-        return new ViiperPad(mode);
+        return new ViiperPad(mode, cancellation: cancellation);
     }
 
     // Only the input thread owns the pending operation. Driver calls can take seconds.
@@ -87,8 +87,7 @@ internal sealed class ControllerHost : IDisposable
         {
             try
             {
-                IVirtualPad? pad = await pending.ConfigureAwait(false);
-                Release(ref pad);
+                Release(await pending.ConfigureAwait(false));
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Suite.Log("Canceled controller setup. " + ex.Message); }
@@ -231,7 +230,7 @@ internal sealed class ControllerHost : IDisposable
                             issue = null;
                             CancelAttachment();
                             if (claimed) { Restore(device, ref writer); claimed = false; }
-                            Release(ref target);
+                            Retire(ref target);
                             connectedMode = desired;
                             feedback = new HapticMixer();
                         }
@@ -355,7 +354,7 @@ internal sealed class ControllerHost : IDisposable
             CancelAttachment();
             _desktop(default);
             if (claimed) Restore(device, ref writer);
-            Release(ref target);
+            Retire(ref target);
             _live = new();
         }
     }
@@ -379,14 +378,20 @@ internal sealed class ControllerHost : IDisposable
         }
     }
 
-    private static void Release(ref IVirtualPad? target)
+    private void Retire(ref IVirtualPad? target)
     {
         if (target == null) return;
         try { target.Submit(default, .004f); }
         catch (Exception ex) { Suite.Log("Neutral report. " + ex.Message); }
+        var pad = target;
+        target = null;
+        _retiring = Task.Run(() => Release(pad));
+    }
+
+    private static void Release(IVirtualPad target)
+    {
         try { target.Dispose(); }
         catch (Exception ex) { Suite.Log("Controller release. " + ex.Message); }
-        target = null;
     }
 
     public void Dispose()
@@ -395,7 +400,7 @@ internal sealed class ControllerHost : IDisposable
         _wake.Set();
         if (_worker.Join(1800))
         {
-            _retiring.Wait(600);
+            _retiring.Wait(2400);
             _wake.Dispose();
             _overlay.Dispose();
         }

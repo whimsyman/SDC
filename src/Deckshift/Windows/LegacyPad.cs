@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -19,7 +18,8 @@ internal sealed class LegacyPad : IVirtualPad
     private readonly AutoResetEvent _changed = new(false);
     private readonly Task _server;
     private volatile string? _failure;
-    private bool _disposed;
+    private readonly UsbIpConnection? _connection;
+    private volatile bool _disposed;
     public string Backend => "DirectInput · USB/IP";
     public int Motors => ReadFeedback(Environment.TickCount64).Levels.Packed;
     public GameFeedback ReadFeedback(long now)
@@ -37,40 +37,8 @@ internal sealed class LegacyPad : IVirtualPad
         _listener.Start(1);
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _server = Task.Run(Serve);
-        try { if (attach) Attach(cancellation); }
+        try { if (attach) _connection = UsbIpConnection.Attach(Port, 1, cancellation); }
         catch { Dispose(); throw; }
-    }
-
-    private void Attach(CancellationToken cancellation)
-    {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "USBip");
-        var exe = Path.Combine(folder, "usbip.exe");
-        if (!File.Exists(exe)) throw new IOException("Install USB/IP 0.9.8.1 from Deck Manager in its default folder.");
-        var command = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            ArgumentList = { "--tcp-port", Port.ToString(), "attach", "-r", "127.0.0.1", "-b", BusId,
-                "--once", "--terse", "--receive-mode", "low-latency" }
-        };
-        cancellation.ThrowIfCancellationRequested();
-        using var process = Process.Start(command) ?? throw new IOException("Couldn’t start USB/IP.");
-        // The signed client may pause before opening its loopback connection.
-        // This runs off the input thread and can be interrupted on handoff or exit.
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        try { process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult(); }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill();
-            cancellation.ThrowIfCancellationRequested();
-            throw new IOException("USB/IP didn’t attach in time. Reconnect in Settings.");
-        }
-        if (process.ExitCode != 0)
-        {
-            Suite.Log("Local DirectInput attach failed. " + process.StandardError.ReadToEnd());
-            throw new IOException(_failure ?? "USB/IP could not attach the gamepad. Check the driver in Deck Manager.");
-        }
     }
 
     public void Submit(in MappedFrame frame, float seconds)
@@ -114,7 +82,7 @@ internal sealed class LegacyPad : IVirtualPad
         }
         catch (Exception ex)
         {
-            if (!_stopped.IsCancellationRequested)
+            if (!_stopped.IsCancellationRequested && !_disposed)
             {
                 _failure = "The local DirectInput connection closed. " + ex.Message;
                 Suite.Log(_failure);
@@ -227,6 +195,7 @@ internal sealed class LegacyPad : IVirtualPad
     {
         if (_disposed) return;
         _disposed = true;
+        _connection?.Dispose();
         _stopped.Cancel();
         _listener.Stop();
         _changed.Set();
