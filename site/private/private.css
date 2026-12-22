@@ -1,0 +1,64 @@
+:root {
+  color-scheme: dark;
+  --page: #0d1117; --card: #141b24; --line: #263140; --high: #eef2f7; --mid: #a7b2c1; --accent: #55e6c1; --series: #2fb394; --warn: #ffb454; --bad: #ff7b7b; --ink: #08221b;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--mid); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+header, main { width: min(1180px, 100% - 32px); margin-inline: auto; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 18px 0; }
+.brand { display: flex; gap: 10px; align-items: center; color: var(--high); font-weight: 650; font-size: 18px; text-decoration: none; }
+h1, h2 { color: var(--high); margin: 0; line-height: 1.2; }
+h1 { font-size: 30px; }
+h2 { font-size: 20px; font-weight: 640; }
+section { padding: 26px 0; border-top: 1px solid var(--line); }
+section > div { margin-top: 14px; }
+.note { margin: 4px 0 0; }
+button, select, input { font: inherit; color: var(--high); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 13px; }
+button { background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 640; cursor: pointer; }
+button.plain { background: transparent; border-color: var(--line); color: var(--high); font-weight: 500; }
+button.plain:hover { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#door { max-width: 460px; padding: 9vh 0; }
+#door form { margin-top: 22px; }
+#door label { color: var(--high); }
+.row { display: flex; gap: 10px; margin: 6px 0 12px; }
+.row input { flex: 1; min-width: 0; }
+.check { display: flex; gap: 9px; align-items: center; }
+.check input { width: 17px; height: 17px; accent-color: var(--accent); }
+.error { color: var(--bad); min-height: 1.5em; }
+.filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 6px 0 20px; }
+.filters select { margin-left: 6px; max-width: 230px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px; padding-bottom: 26px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.tile b { display: block; color: var(--high); font-size: 30px; font-weight: 640; line-height: 1.2; }
+.advice { padding: 0; margin: 14px 0 0; list-style: none; display: grid; gap: 8px; }
+.advice li { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 15px; }
+.advice b { color: var(--high); font-weight: 620; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 500; white-space: nowrap; border-bottom: 1px solid var(--line); padding: 7px 14px 7px 0; }
+td { color: var(--high); border-bottom: 1px solid var(--line); padding: 8px 14px 8px 0; vertical-align: top; }
+th.n, td.n { text-align: right; }
+td.text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 260px; }
+td.high { color: var(--warn); font-weight: 640; }
+td .badge { display: inline-block; color: var(--bad); border: 1px solid currentColor; border-radius: 6px; padding: 0 7px; margin-right: 8px; font-size: 13px; }
+.bar { display: flex; align-items: center; gap: 9px; min-width: 230px; }
+.bar i { display: block; height: 14px; min-width: 2px; background: var(--series); border-radius: 0 4px 4px 0; }
+tr:hover .bar i { background: var(--accent); }
+.empty { margin: 0; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--mid); font-size: 12px; }
+svg .grid { stroke: var(--line); }
+svg .col { fill: var(--series); }
+svg g:hover .col, svg g:focus .col { fill: var(--accent); }
+svg g:focus { outline: none; }
+#tip { position: fixed; pointer-events: none; background: #1d2733; color: var(--high); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font-size: 14px; z-index: 5; }
+details { border-bottom: 1px solid var(--line); padding: 10px 0; }
+summary { cursor: pointer; color: var(--high); }
+summary span { color: var(--mid); margin-left: 10px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 10px 0; max-height: 480px; overflow-y: auto; }
+.problem { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+.problem h3 { color: var(--high); margin: 0; font-size: 16px; }
+.problem p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; color: var(--high); }
+.problem details { border: 0; padding: 4px 0; }

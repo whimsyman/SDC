@@ -65,11 +65,8 @@ internal sealed class LegacyPad : IVirtualPad
             client.NoDelay = true;
             using var stream = client.GetStream();
             stream.ReadTimeout = stream.WriteTimeout = 5000;
+            Import(stream, LegacyReport.Vendor, _pad.Product, 0x0100);
             var request = new byte[48];
-            stream.ReadExactly(request, 0, 40);
-            if (ReadUInt32BigEndian(request) != 0x01118003 || !request.AsSpan(8, 4).SequenceEqual("1-1\0"u8))
-                throw new InvalidDataException("Invalid local USB/IP import.");
-            stream.Write(ImportResponse());
             stream.ReadTimeout = Timeout.Infinite;
             var response = new byte[48 + 4096];
             var discard = new byte[4096];
@@ -90,8 +87,12 @@ internal sealed class LegacyPad : IVirtualPad
         }
     }
 
-    private byte[] ImportResponse()
+    internal static void Import(Stream stream, ushort vendor, ushort product, ushort release, ReadOnlySpan<byte> kind = default)
     {
+        var request = new byte[40];
+        stream.ReadExactly(request);
+        if (ReadUInt32BigEndian(request) != 0x01118003 || !request.AsSpan(8, 4).SequenceEqual("1-1\0"u8))
+            throw new InvalidDataException("Invalid local USB/IP import.");
         var reply = new byte[320];
         WriteUInt32BigEndian(reply, 0x01110003);
         Encoding.ASCII.GetBytes("/sys/devices/virtual/sdc/" + BusId, reply.AsSpan(8));
@@ -99,11 +100,12 @@ internal sealed class LegacyPad : IVirtualPad
         WriteInt32BigEndian(reply.AsSpan(296), 1);
         WriteInt32BigEndian(reply.AsSpan(300), 1);
         WriteInt32BigEndian(reply.AsSpan(304), 2); // full speed
-        WriteUInt16BigEndian(reply.AsSpan(308), LegacyReport.Vendor);
-        WriteUInt16BigEndian(reply.AsSpan(310), _pad.Product);
-        WriteUInt16BigEndian(reply.AsSpan(312), 0x0100);
+        WriteUInt16BigEndian(reply.AsSpan(308), vendor);
+        WriteUInt16BigEndian(reply.AsSpan(310), product);
+        WriteUInt16BigEndian(reply.AsSpan(312), release);
+        kind.CopyTo(reply.AsSpan(314));
         reply[317] = reply[318] = reply[319] = 1;
-        return reply;
+        stream.Write(reply);
     }
 
     // USB/IP has big-endian headers and little-endian USB setup packets.

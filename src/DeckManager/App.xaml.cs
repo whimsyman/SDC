@@ -7,6 +7,7 @@ public partial class App : Application
     private InstanceHub? _instance;
     private ManagerWindow? _manager;
     private Tray? _tray;
+    private Diagnostics? _reports;
     private bool _quitting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -38,8 +39,10 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        _reports = Diagnostics.Start("DeckManager");
         LoadTheme(true);
         _manager = new ManagerWindow(ExitApp);
+        _manager.StartReports(_reports);
         MainWindow = _manager;
         _tray = new Tray("Deck Manager", _manager.Reveal, ExitApp,
             ("Quick settings", _manager.TogglePanel), ("Stats overlay", _manager.ToggleHud),
@@ -48,7 +51,8 @@ public partial class App : Application
         _manager.StartUpdates(_tray, Signal.QuitController);
         _manager.SentToTray += () => _tray.Hidden("Deck Manager");
         _instance.Listen([Signal.ShowManager, Signal.TogglePanel, Signal.OpenDrivers, Signal.PanelUp, Signal.PanelDown,
-            Signal.PanelLeft, Signal.PanelRight, Signal.PanelAccept, Signal.PanelBack, Signal.QuitManager], Handle);
+            Signal.PanelLeft, Signal.PanelRight, Signal.PanelAccept, Signal.PanelBack, Signal.PanelNextTab, Signal.PanelPreviousTab,
+            Signal.QuitManager], Handle);
         SystemEvents.SessionSwitch += SessionChanged;
         if (!hidden) Handle(requested);
     }
@@ -67,7 +71,7 @@ public partial class App : Application
             case Signal.QuitManager: ExitApp(); break;
             case Signal.OpenDrivers: _manager.OpenPage("controllers"); break;
             case Signal.TogglePanel: _manager.TogglePanel(); break;
-            case >= Signal.PanelUp and <= Signal.PanelBack: _manager.Panel.Navigate(action); break;
+            case >= Signal.PanelUp and <= Signal.PanelBack or Signal.PanelNextTab or Signal.PanelPreviousTab: _manager.Panel.Navigate(action); break;
             default: _manager.Reveal(); break;
         }
     }
@@ -83,6 +87,7 @@ public partial class App : Application
     {
         SystemEvents.SessionSwitch -= SessionChanged;
         _manager?.Stop();
+        _reports?.Dispose();
         _tray?.Dispose(); _instance?.Dispose();
         _manager?.StopUpdates();
         _manager = null;

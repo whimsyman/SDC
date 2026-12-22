@@ -53,7 +53,7 @@ internal sealed class OverlayHotkey : IDisposable
 internal abstract class FloatingWindow : Window
 {
     private readonly bool _passClicks;
-    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private nint _previous, _display;
     private uint _previousProcess;
     private int _corner;
@@ -63,16 +63,31 @@ internal abstract class FloatingWindow : Window
     private bool _placed;
     internal readonly record struct Bounds(int X, int Y, int Width, int Height, uint Dpi);
 
-    internal static Bounds Fit(int left, int top, int right, int bottom, uint dpi, int corner, double width, double height)
+    // The normal size of the desktop on this display. A game which picks a lower resolution gets
+    // a panel with fewer pixels, so it takes up the same part of the screen as before.
+    internal readonly record struct Desk(int Height, uint Dpi);
+
+    internal static Bounds Fit(int left, int top, int right, int bottom, uint dpi, int corner, double width, double height, Desk desk = default)
     {
-        double scale = Math.Min(Math.Max(1, dpi / 96.0), Math.Min((bottom - top - 30) / height, (right - left - 30) / width));
+        double shrink = desk.Height > 0 ? (double)(bottom - top) / desk.Height : 1;
+        double wanted = Math.Max(1, (desk.Height > 0 ? desk.Dpi : dpi) / 96.0) * shrink;
+        int gap = Math.Max(4, (int)Math.Round(14 * shrink));
+        double scale = Math.Min(wanted, Math.Min((bottom - top - 2 * gap) / height, (right - left - 2 * gap) / width));
         int w = Math.Max(1, (int)Math.Round(width * scale)), h = Math.Max(1, (int)Math.Round(height * scale));
-        return new(corner is 0 or 2 ? left + 14 : right - w - 14, corner < 2 ? top + 14 : bottom - h - 14, w, h, dpi);
+        return new(corner is 0 or 2 ? left + gap : right - w - gap, corner < 2 ? top + gap : bottom - h - gap, w, h, dpi);
     }
 
-    internal static bool FocusRequired(OverlayMode mode, bool exclusive) =>
-        mode == OverlayMode.FocusPanel || mode == OverlayMode.Automatic && exclusive;
+    private static readonly Dictionary<string, uint> DeskDpi = [];
+    private static Desk DeskOf(string display, int height, uint dpi)
+    {
+        var mode = new DisplayMode { Size = (short)Marshal.SizeOf<DisplayMode>() };
+        // -2 is the mode saved for the desktop. Games change only the current one.
+        if (!EnumDisplaySettingsW(display, -2, ref mode) || mode.Height <= 0) return default;
+        if (mode.Height == height) DeskDpi[display] = dpi;
+        return new(mode.Height, DeskDpi.GetValueOrDefault(display, dpi));
+    }
 
+    // Windows reports this while a Direct3D game owns the whole screen.
     internal static bool IsExclusive() => SHQueryUserNotificationState(out int state) >= 0 && state == 3;
     protected FloatingWindow(bool passClicks)
     {
@@ -86,7 +101,7 @@ internal abstract class FloatingWindow : Window
         FontFamily = (FontFamily)Application.Current.FindResource("Body");
         _watch.Tick += (_, _) => { if (_placed && IsVisible) Position(false); };
         IsVisibleChanged += (_, _) => { if (!IsVisible) { _watch.Stop(); _placed = false; } };
-        Closed += (_, _) => _watch.Stop();
+        Closed += (_, _) => { _watch.Stop(); _solid?.Dispose(); };
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;
@@ -96,40 +111,84 @@ internal abstract class FloatingWindow : Window
         };
     }
 
-    protected bool Place(int corner, double width, double height, bool follow, bool focus = false)
+    protected void Place(int corner, double width, double height, bool follow)
     {
         var foreground = GetForegroundWindow();
         _display = MonitorFromWindow(foreground, 1);
         _corner = corner; _width = width; _height = height; _follow = follow;
-        _previous = focus ? foreground : 0;
-        if (_previous != 0) GetWindowThreadProcessId(_previous, out _previousProcess);
-        var hwnd = new WindowInteropHelper(this).EnsureHandle();
-        int flags = GetWindowLongW(hwnd, -20);
-        SetWindowLongW(hwnd, -20, focus ? flags & ~0x08000000 : flags | 0x08000000);
-        ShowActivated = focus;
+        _previous = 0;
+        new WindowInteropHelper(this).EnsureHandle();
         if (!Position(true)) throw new IOException("Could not locate the game display.");
         Show();
         Position(true);
         _placed = true;
         _watch.Start();
-        if (!focus) return false;
-        Activate();
-        return GetForegroundWindow() == hwnd;
+    }
+
+    // Windows hides see-through windows, such as this panel, while a game owns the whole screen.
+    // It does make room for an ordinary solid window. The game keeps drawing behind the panel and
+    // takes the screen back when the panel closes. Nothing is loaded into the game.
+    private HwndSource? _solid;
+    protected async Task<bool> AppearOverGame()
+    {
+        nint game = GetForegroundWindow(), hwnd = new WindowInteropHelper(this).Handle;
+        if (game == 0 || game == hwnd) return true;
+        _previous = game;
+        GetWindowThreadProcessId(game, out _previousProcess);
+        _solid ??= new HwndSource(new HwndSourceParameters("Quick settings background")
+        {
+            // WS_POPUP, then WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST.
+            WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000088, Width = 1, Height = 1
+        });
+        _solid.CompositionTarget.BackgroundColor = Color.FromRgb(17, 21, 30);
+        bool shown = false;
+        for (int i = 0; i < 30 && IsVisible; i++)
+        {
+            var area = _bounds;
+            int inset = Math.Max(2, area.Width / 20);
+            SetWindowPos(_solid.Handle, hwnd, area.X + inset, area.Y + inset, area.Width - 2 * inset, area.Height - 2 * inset, 0x0050);
+            await Task.Delay(50);
+            if (!(shown = !IsExclusive())) continue;
+            await Task.Delay(60);
+            break;
+        }
+        ShowWindowAsync(_solid.Handle, 0);
+        if (!IsVisible) return shown;
+        // The game let go of the keyboard too. Hold it here so typing reaches no other window.
+        if (shown && GetForegroundWindow() is var front && (front == 0 || front == hwnd)) GiveFocus(hwnd);
+        Position(true);
+        return shown;
     }
 
     protected void HidePanel(bool restore)
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        bool ours = GetForegroundWindow() == hwnd;
+        nint front = GetForegroundWindow();
         var previous = _previous;
         _previous = 0;
+        // Do not take focus back from an app the user switched to themselves. Ask before hiding,
+        // because Windows only lets the program in front hand the focus on.
+        if (restore && previous != 0 && (front == hwnd || front == 0) && IsWindowVisible(previous))
+        {
+            GetWindowThreadProcessId(previous, out uint process);
+            if (process == _previousProcess)
+            {
+                if (IsIconic(previous)) ShowWindowAsync(previous, 9);
+                GiveFocus(previous);
+            }
+        }
         Hide();
-        // Do not take focus back from an app the user switched to themselves.
-        if (!restore || !ours || previous == 0 || !IsWindowVisible(previous)) return;
-        GetWindowThreadProcessId(previous, out uint process);
-        if (process != _previousProcess) return;
-        if (IsIconic(previous)) ShowWindowAsync(previous, 9);
-        SetForegroundWindow(previous);
+    }
+
+    // Windows often refuses this to a program that has been running in the background, even while
+    // no window has the keyboard. An empty mouse event, which does nothing, makes it allowed.
+    private static void GiveFocus(nint window)
+    {
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) return;
+        var nothing = default(MouseEvent);
+        SendInput(1, ref nothing, Marshal.SizeOf<MouseEvent>());
+        SetForegroundWindow(window);
     }
 
     private bool Position(bool force)
@@ -137,7 +196,7 @@ internal abstract class FloatingWindow : Window
         var foreground = GetForegroundWindow();
         var hwnd = new WindowInteropHelper(this).Handle;
         if (_follow && foreground != 0 && foreground != hwnd) _display = MonitorFromWindow(foreground, 1);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>(), Device = "" };
         if (!GetMonitorInfoW(_display, ref info))
         {
             _display = MonitorFromWindow(foreground, 1);
@@ -145,10 +204,10 @@ internal abstract class FloatingWindow : Window
         }
         GetDpiForMonitor(_display, 0, out uint dpi, out _);
         var r = info.Bounds;
-        var area = Fit(r.Left, r.Top, r.Right, r.Bottom, dpi, _corner, _width, _height);
+        var area = Fit(r.Left, r.Top, r.Right, r.Bottom, dpi, _corner, _width, _height, DeskOf(info.Device, r.Bottom - r.Top, dpi));
         if (force || area != _bounds)
         {
-            double magnification = Math.Max(1, dpi / 96.0);
+            double magnification = dpi / 96.0;
             Width = area.Width / magnification; Height = area.Height / magnification;
             _bounds = area;
             return SetWindowPos(hwnd, -1, area.X, area.Y, area.Width, area.Height, 0x0010);
@@ -169,14 +228,23 @@ internal abstract class FloatingWindow : Window
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out RectI bounds);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    // INPUT with type 0, a mouse event.
+    [StructLayout(LayoutKind.Explicit, Size = 40)] private struct MouseEvent { [FieldOffset(0)] public uint Type; }
+    [DllImport("user32.dll")] private static extern uint SendInput(uint count, ref MouseEvent input, int size);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [StructLayout(LayoutKind.Sequential)] private struct RectI { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public RectI Bounds, Work; public uint Flags; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct MonitorInfo
+    { public int Size; public RectI Bounds, Work; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; }
+    // DEVMODEW. Only the size of the picture is read.
+    [StructLayout(LayoutKind.Explicit, Size = 220)] private struct DisplayMode
+    { [FieldOffset(68)] public short Size; [FieldOffset(172)] public int Width; [FieldOffset(176)] public int Height; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool EnumDisplaySettingsW(string display, int mode, ref DisplayMode settings);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
-    [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint hMonitor, ref MonitorInfo info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] private static extern bool GetMonitorInfoW(nint hMonitor, ref MonitorInfo info);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(nint monitor, int kind, out uint x, out uint y);
     [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLongW(nint hwnd, int index, int value);
@@ -207,209 +275,5 @@ internal sealed class MiniStats : FloatingWindow
     {
         if (IsVisible) Hide();
         else { Update(); Place(_model.Settings.HudCorner, 460, 48, _model.Settings.FollowDisplay); _model.Poll(); }
-    }
-}
-
-internal sealed class QuickPanel : FloatingWindow
-{
-    private readonly PanelLease _lease = new();
-    private readonly ManagerState _model;
-    private readonly MiniStats _hud;
-    private readonly Action<string> _open;
-    private readonly List<(Button Button, TextBlock Value, Action<int> Adjust)> _rows = [];
-    private readonly List<ProgressBar> _bars = [];
-    private readonly TextBlock _subtitle = Text("", 13, Mid);
-    private readonly TextBlock _hint = Text("", 13, Mid, false, true);
-    private int _index;
-    private long _hintUntil;
-    private const int BaseWidth = 372, BaseHeight = 638;
-
-    public QuickPanel(ManagerState model, MiniStats hud, Action<string> open) : base(false)
-    {
-        _model = model; _hud = hud; _open = open;
-        Title = "Deck Manager quick settings";
-        PreviewKeyDown += (_, e) =>
-        {
-            Signal? key = e.Key switch
-            {
-                Key.Up => Signal.PanelUp, Key.Down => Signal.PanelDown, Key.Left => Signal.PanelLeft,
-                Key.Right => Signal.PanelRight, Key.Enter => Signal.PanelAccept, Key.Escape => Signal.PanelBack, _ => null
-            };
-            if (key.HasValue) { e.Handled = true; if (!e.IsRepeat || e.Key != Key.Enter) Navigate(key.Value); }
-        };
-        var content = Stack(Sides(Stack(Head("Quick settings", 23), _subtitle.MarginOf(0, 4)),
-            Glyph("x", "Close quick settings", DismissPanel)), Divider(15));
-        void Add(string icon, string label, Action<int> adjust, bool meter = false)
-        {
-            int index = _rows.Count;
-            var value = Text("—", 14, Accent, true);
-            value.MaxWidth = 153;
-            var row = Stack(Sides(Text(label, 15, High, true),
-                Row(value, Ui.Icon("right", 14, Mid).MarginOf(8)), Ui.Icon(icon, 18, Mid).MarginOf(0, 0, 11)));
-            if (meter)
-            {
-                var bar = new ProgressBar { Height = 5 };
-                _bars.Add(bar); row.Children.Add(bar.MarginOf(0, 14, 0, 0));
-            }
-            var button = Btn(label, () => { Select(index); adjust(0); }, ghost: true);
-            button.MinHeight = meter ? 64 : 44;
-            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            button.Content = row;
-            if (meter)
-            {
-                button.PreviewMouseLeftButtonDown += (_, e) =>
-                {
-                    var pos = e.GetPosition(button);
-                    if (pos.Y < 35) return;
-                    Select(index);
-                    int pct = (int)Math.Round(Math.Clamp((pos.X - 14) / (button.ActualWidth - 28), 0, 1) * 100);
-                    if (index == 0) _model.ChangeVolume(pct, false);
-                    else _model.ChangeBrightness(Math.Max(1, pct));
-                    e.Handled = true;
-                };
-            }
-            _rows.Add((button, value, adjust));
-            content.Children.Add(button.MarginOf(0, 0, 0, 3));
-        }
-        Add("volume", "Volume", d =>
-        {
-            if (model.Current.Volume == null) { Hint("Check the Windows audio device."); return; }
-            if (d == 0) model.ChangeVolume(null, !model.Current.Muted);
-            else model.ChangeVolume(Math.Clamp(model.Current.Volume.Value + d * model.Settings.Step, 0, 100), false);
-        }, true);
-        Add("light", "Brightness", d =>
-        {
-            if (model.Current.Brightness == null) { Hint("No adjustable screen detected."); return; }
-            model.ChangeBrightness(Math.Clamp(model.Current.Brightness.Value + (d == 0 ? 1 : d) * model.Settings.Step, 1, 100));
-        }, true);
-        Add("bolt", "Power", d =>
-        {
-            if (model.Current.Power is not PowerMode mode) { Hint("Windows power modes unavailable."); return; }
-            model.ChangePower((PowerMode)(((int)mode + (d < 0 ? 2 : 1)) % 3));
-        });
-        Add("fan", "Fan mode", d =>
-        {
-            if (model.Current.Fan is not FanState fan || !model.IsDeck) { OpenPage("fans"); return; }
-            var modes = new[] { FanMode.Firmware, FanMode.SteamOS, FanMode.Maximum };
-            var next = modes[(Array.IndexOf(modes, fan.Mode) + (d < 0 ? 2 : 1)) % 3];
-            if (next != FanMode.Firmware && !FanAcknowledged) { OpenPage("fans"); return; }
-            model.ChangeFan(next);
-        });
-        Add("game", "SDC profile", d =>
-        {
-            try
-            {
-                if (model.Profile == null || d == 0) { DismissPanel(); Suite.Request(Signal.OpenProfiles); return; }
-                Suite.Request(d < 0 ? Signal.PreviousProfile : Signal.NextProfile);
-            }
-            catch (Exception ex) { Hint(ex.Message); }
-        });
-        Add("pulse", "Stats overlay", d =>
-        {
-            if (d == 0 || _hud.IsVisible != (d > 0)) _hud.Toggle();
-            Update();
-        });
-        Add("vibe", "Haptics", d =>
-        {
-            try
-            {
-                if (d == 0 || _model.Haptics == null)
-                {
-                    DismissPanel();
-                    Suite.Request(Signal.OpenHaptics);
-                    return;
-                }
-                if (!Suite.Send(d < 0 ? Signal.HapticsDown : Signal.HapticsUp)) Hint("Open SDC to adjust feedback.");
-            }
-            catch (Exception ex) { Hint(ex.Message); }
-        });
-        Add("target", "Input health", d =>
-        {
-            if (d != 0) return;
-            try { DismissPanel(); Suite.Request(Signal.OpenHealth); }
-            catch (Exception ex) { Hint(ex.Message); }
-        });
-        Add("sliders", "Deck Manager", d => { if (d == 0) OpenPage("home"); });
-        content.Children.Add(Divider(11));
-        content.Children.Add(_hint);
-        var card = Box(content, Paint("#11151E"), 17, 21, Paint("#45435E"));
-        card.Width = BaseWidth; card.Height = BaseHeight;
-        Content = new Viewbox { Child = card };
-        _model.Updated += Update;
-        Closed += (_, _) => { if (!model.Preview) _lease.Set(false); _lease.Dispose(); };
-        Select(0); Update();
-    }
-
-    public bool FanAcknowledged { get; set; }
-    public void Hint(string text) { _hint.Text = text; _hintUntil = Environment.TickCount64 + 4500; }
-    private void OpenPage(string page) { DismissPanel(); _open(page); }
-
-    public void Toggle(bool direct = false)
-    {
-        if (IsVisible) { DismissPanel(); return; }
-        var mode = _model.Settings.OverlayMode;
-        if (!direct && mode == OverlayMode.XboxGameBar)
-        {
-            Suite.Open("ms-gamebar://launch/");
-            return;
-        }
-        Opacity = _model.Settings.Opacity / 100.0;
-        Select(0); Update();
-        bool focus = !direct && FocusRequired(mode, IsExclusive());
-        bool activated = Place(_model.Settings.OnLeft ? 0 : 1, BaseWidth, BaseHeight, _model.Settings.FollowDisplay, focus);
-        if (focus) Hint(activated ? "B closes quick settings and returns to the game." :
-            "Windows kept the game active. Try borderless mode.");
-        _lease.Set(true);
-        _model.Poll();
-    }
-
-    public void DismissPanel() => DismissPanel(true);
-
-    public void DismissPanel(bool restore)
-    {
-        if (!_model.Preview) _lease.Set(false);
-        if (IsVisible) HidePanel(restore);
-    }
-
-    private void Select(int index)
-    {
-        _index = (index + _rows.Count) % _rows.Count;
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            _rows[i].Button.Background = i == _index ? ColorOf("Tint") : ColorOf("Panel");
-            _rows[i].Button.BorderBrush = i == _index ? Accent : Line;
-        }
-    }
-
-    public void Navigate(Signal command)
-    {
-        if (!IsVisible) return;
-        switch (command)
-        {
-            case Signal.PanelBack: DismissPanel(); break;
-            case Signal.PanelUp: Select(_index - 1); break;
-            case Signal.PanelDown: Select(_index + 1); break;
-            case Signal.PanelLeft: _rows[_index].Adjust(-1); break;
-            case Signal.PanelRight: _rows[_index].Adjust(1); break;
-            case Signal.PanelAccept: _rows[_index].Adjust(0); break;
-        }
-    }
-
-    private void Update()
-    {
-        var value = _model.Current;
-        _subtitle.Text = DateTime.Now.ToString("t") + (value.Battery == null ? "" : "    ·    " + value.Battery + "% battery");
-        _rows[0].Value.Text = value.Volume == null ? "Unavailable" : value.Muted ? "Muted" : value.Volume + "%";
-        _rows[1].Value.Text = value.Brightness == null ? "Unavailable" : value.Brightness + "%";
-        _bars[0].Value = value.Volume ?? 0; _bars[1].Value = value.Brightness ?? 0;
-        _rows[2].Value.Text = value.Power?.ToString() ?? "Unavailable";
-        _rows[3].Value.Text = _model.FanPending ? "Applying…" : value.Fan == null ? "Set up" : ManagerState.FanName(value.Fan.Value.Mode);
-        _rows[4].Value.Text = _model.Profile ?? "Open SDC";
-        _rows[5].Value.Text = _hud.IsVisible ? "On" : "Off";
-        _rows[6].Value.Text = _model.Haptics is int level ? level == 0 ? "Muted" : level + "%" : "Open SDC";
-        _rows[7].Value.Text = "Open";
-        _rows[8].Value.Text = "Open";
-        if (Environment.TickCount64 > _hintUntil)
-            _hint.Text = "↑ ↓  Move      ← →  Adjust      A  Select      B  Close";
     }
 }

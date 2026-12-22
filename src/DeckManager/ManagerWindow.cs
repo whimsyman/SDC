@@ -99,6 +99,7 @@ internal sealed partial class ManagerWindow : Shell
                 Divider(), Setting("Power & battery", "Configure Windows battery and sleep options.", SettingsButton("ms-settings:powersleep")),
                 Divider(), Setting("Bluetooth", "Pair headphones, a keyboard or a mouse.", SettingsButton("ms-settings:bluetooth")),
                 Divider(), Setting("Windows Update", "Check Windows for additional device drivers.", SettingsButton("ms-settings:windowsupdate")))).MarginOf(0, 16),
+            ReportsCard().MarginOf(0, 0, 0, 16),
             Card(Setting("Deck Manager " + ReleaseVersion.Current, "Profiles, driver cache and local logs.",
                 Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
                 Btn("Exit", _exit, "exit", ghost:true).MarginOf(8)))).MarginOf(0,16));
@@ -110,18 +111,13 @@ internal sealed partial class ManagerWindow : Shell
     {
         var prefs = _state.Settings;
         Header(Head("Overlay", 29), Btn("Open quick settings", () => Try(() => Panel.Toggle(true)), "panel", true));
-        var mode = Segments(new[] { (OverlayMode.Automatic, "Automatic"), (OverlayMode.StayInGame, "Stay in game"),
-            (OverlayMode.FocusPanel, "Focus panel"), (OverlayMode.XboxGameBar, "Xbox Game Bar") },
+        var mode = Segments(new[] { (OverlayMode.Automatic, "Quick settings"), (OverlayMode.XboxGameBar, "Xbox Game Bar") },
             prefs.OverlayMode, value => { prefs.OverlayMode = value; _state.Changed(); RefreshPage(); }, 38);
         var fullscreen = Card(Stack(Sides(Head("Fullscreen games"), Badge("••• shortcut", "Mint", false)),
             mode.MarginOf(0, 14),
-            Note(prefs.OverlayMode switch
-            {
-                OverlayMode.StayInGame => "Keep the game in focus. Best for borderless fullscreen and games using Windows fullscreen optimizations.",
-                OverlayMode.FocusPanel => "Request focus when quick settings opens. The game may pause or minimize. Press B to return.",
-                OverlayMode.XboxGameBar => "Open Microsoft’s overlay with ••• or the keyboard shortcut. Use Open quick settings above for Deck Manager controls.",
-                _ => "Keep the game active when possible. If Windows reports exclusive Direct3D fullscreen, request focus for the panel and return to the game on close."
-            }, 14).MarginOf(0, 10), Divider(),
+            Note(prefs.OverlayMode == OverlayMode.XboxGameBar
+                ? "Open Microsoft’s overlay with ••• or the keyboard shortcut. Use Open quick settings above for Deck Manager controls."
+                : "Opens over fullscreen games at any resolution and keeps the same size. Some games pause while it is open. Press B to go back to the game.", 14).MarginOf(0, 10), Divider(),
             Setting("Follow the active display", "Move the panel and stats when the active monitor or resolution changes.",
                 Switch("Follow the active display", prefs.FollowDisplay, on => { prefs.FollowDisplay = on; _state.Changed(); }))));
         var key = Pick("Keyboard shortcut", OverlayHotkey.Choices[prefs.Shortcut], _ =>
@@ -131,7 +127,7 @@ internal sealed partial class ManagerWindow : Shell
                 prefs.Shortcut = index; _state.Changed(); RefreshPage();
             }), width: 196);
         var panel = Card(Stack(Head("Quick settings"), Divider(14),
-            Setting("Deck shortcut", "Press ••• while SDC is running. Use the D-pad or left stick, A to select and B to close.",
+            Setting("Deck shortcut", "Press ••• while SDC is running. Use the D-pad or left stick, L1 and R1 for tabs, A to select and B to close.",
                 Btn("Edit in SDC", () => Try(() => Suite.Request(Signal.EditOverlay)), "game")),
             Divider(), Setting("Keyboard shortcut", _shortcutAvailable ? "Works when the main window is hidden." : "That shortcut is already in use. Choose another.", key),
             Divider(), Setting("Panel position", "Opens on the active display.",
@@ -139,11 +135,11 @@ internal sealed partial class ManagerWindow : Shell
             Divider(), Columns(Range("Panel opacity", prefs.Opacity, 70, 100, v => { prefs.Opacity = v; _state.Changed(); if (Panel.IsVisible) Panel.Opacity = v/100.0; }),
                 Range("Volume & brightness step", prefs.Step, 1, 10, v => { prefs.Step = v; _state.Changed(); }), 34)));
         string[] corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
-        return Stack(fullscreen, panel.MarginOf(0, 16), Card(Stack(Setting("Stats overlay", "Pin a click-through strip with CPU, memory and available sensors.", Switch("Stats overlay", _hud.IsVisible, _ => ToggleHud())),
+        return Stack(fullscreen, panel.MarginOf(0, 16), Card(Stack(Setting("Stats overlay", "Pin a click-through strip with CPU, memory and available sensors. Games in exclusive fullscreen hide it, so use borderless there.", Switch("Stats overlay", _hud.IsVisible, _ => ToggleHud())),
             Divider(), Setting("Position", "Applies when you reopen the stats strip.",
             Pick("Overlay corner", corners[prefs.HudCorner], _ => Choose("Overlay corner", corners.Select((s,i) => (i,s)), prefs.HudCorner, index =>
             { prefs.HudCorner = index; _state.Changed(); RefreshPage(); }))))).MarginOf(0, 16),
-            Card(Setting("If an overlay stays hidden", "Choose borderless fullscreen in the game. Some exclusive modes prevent Windows overlays. Xbox Game Bar is a separate Microsoft overlay.",
+            Card(Setting("If an overlay stays hidden", "Choose borderless fullscreen in the game. A few games never share the screen. Xbox Game Bar is a separate Microsoft overlay.",
                 Btn("Open Game Bar", () => Try(() => Suite.Open("ms-gamebar://launch/")), "out"), "info"), 17).MarginOf(0,16));
     }
 }

@@ -70,7 +70,43 @@ internal static partial class Program
         Show("game.exe", full: true, steam: true);
         Settle(() => pads.Count == 2, "No controller in a game with Steam Input turned off.");
         GamepadWorks("a game with Steam Input turned off");
-        window.Steam.Open = window.Steam.SteamInputOff = false;
+        window.Steam.SteamInputOff = false;
+
+        // One choice, PlayStation 5, has to work in every kind of game without another profile.
+        window.Steam.DeckHidden = true;
+        window.Drivers = new(true, false);
+        window.Steam.Use([new(304930, "Unturned", "Unturned", true, PadSupport.None), new(730, "Shooter", "Shooter", true, PadSupport.None),
+            new(105600, "Terraria", "Terraria", true, PadSupport.Full), new(1229490, "ULTRAKILL", "ULTRAKILL", true, PadSupport.Full, true, true)]);
+        window.SwitchOutput(OutputKind.DualSense);
+        void Game(uint app, string folder, string exe)
+        {
+            window.Steam.App = app;
+            for (int i = 0; i < 2; i++) window.Enter(new(exe, 1, true, true, false, true, SteamFolder: folder));
+            host.Apply(Now());
+        }
+        void Uses(OutputKind kind, string name)
+        {
+            Settle(() => Pad().Backend == kind.ToString() && !Pad().Disposed, name + " did not get " + kind + ".");
+            GamepadWorks(name);
+        }
+        Game(1229490, "ULTRAKILL", "ULTRAKILL.exe"); Uses(OutputKind.DualSense, "a game that supports PS5");
+        Game(105600, "Terraria", "Terraria.exe"); Uses(OutputKind.Xbox360, "an Xbox-only game");
+        foreach (var (app, folder, action) in new[] { (304930u, "Unturned", ActionId.KeyF), (730u, "Shooter", ActionId.KeyR) })
+        {
+            Game(app, folder, folder + ".exe");
+            Settle(() => Now().Profile.Output == OutputKind.KeyboardMouse, folder + " did not switch to keyboard and mouse.");
+            input.Set(); Thread.Sleep(80); sent.Clear();
+            var button = Now().Profile.Buttons.First(b => b.Value == action).Key;
+            input.Set(button);
+            Settle(() => sent.Any(f => !f.Keys.Equals(default)), "No key in " + folder + ".");
+            input.Set(); Thread.Sleep(80);
+        }
+        Game(1229490, "ULTRAKILL", "ULTRAKILL.exe"); Uses(OutputKind.DualSense, "the PS5 game again");
+        window.Steam.App = 0;
+        window.Drivers = default;
+        window.SwitchOutput(OutputKind.Xbox360);
+        window.Steam.Open = window.Steam.DeckHidden = false;
+        Console.WriteLine("With PS5 selected, games got PS5, Xbox or keyboard and mouse, whichever they support.");
         Console.WriteLine("Steam window, launcher, game, pop-up, browser, installer and Steam handoff all kept one working set of controls.");
     }
 

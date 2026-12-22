@@ -10,7 +10,8 @@ public enum Signal
 {
     ShowController, ShowManager, TogglePanel, OpenDrivers, NextProfile, TogglePause,
     PanelUp, PanelDown, PanelLeft, PanelRight, PanelAccept, PanelBack, ControllerSetup, PreviousProfile,
-    QuitController, QuitManager, EditOverlay, OpenHaptics, HapticsDown, HapticsUp, OpenHealth, OpenProfiles
+    QuitController, QuitManager, EditOverlay, OpenHaptics, HapticsDown, HapticsUp, OpenHealth, OpenProfiles,
+    PanelNextTab, PanelPreviousTab, NextController, PreviousController, ToggleAutomatic, ToggleMouse, ReconnectController, ReportProblem, Screenshot
 }
 
 public static class Suite
@@ -56,6 +57,7 @@ public static class Suite
         if (signal is Signal.QuitController or Signal.QuitManager) return;
         var app = signal is Signal.ShowController or Signal.ControllerSetup or Signal.NextProfile or Signal.PreviousProfile or Signal.TogglePause or Signal.EditOverlay
             or Signal.OpenHaptics or Signal.HapticsDown or Signal.HapticsUp or Signal.OpenHealth or Signal.OpenProfiles
+            or >= Signal.NextController
             ? Controller : Manager;
         if (!File.Exists(Executable(app)))
             throw new FileNotFoundException($"Keep both apps together. {app}.exe is missing.");
@@ -70,8 +72,10 @@ public static class Suite
         return fallback;
     }
 
+    public static event Action<string>? Logged;
     public static void Log(string message)
     {
+        Logged?.Invoke(message);
         try
         {
             Directory.CreateDirectory(DataDir);
@@ -108,9 +112,24 @@ public static class Suite
         var buffer = new char[1024];
         int size = buffer.Length;
         var path = !handle.IsInvalid && QueryFullProcessImageNameW(handle, 0, buffer, ref size) ? buffer.AsSpan(0, size) : default;
+        bool same = _app.Id == id && _app.Name == name;
         return new(name, id, InputRouting.SteamLibrary(path), InputRouting.GameLibrary(path),
-            _app.Id == id && _app.Name == name ? _app.KnownGame : WindowsKnowsGame(path, name),
-            Elevated: !Environment.IsPrivilegedProcess && Elevated(handle));
+            same ? _app.KnownGame : WindowsKnowsGame(path, name),
+            Elevated: !Environment.IsPrivilegedProcess && Elevated(handle),
+            SteamFolder: InputRouting.SteamFolder(path),
+            PlayStationFiles: same ? _app.PlayStationFiles : ReadsPlayStationPads(Path.GetDirectoryName(path).ToString()));
+    }
+
+    // Sony's controller library, or SDL, sits next to games which read PlayStation controllers themselves.
+    internal static bool ReadsPlayStationPads(string folder)
+    {
+        if (folder.Length == 0) return false;
+        try
+        {
+            return File.Exists(Path.Combine(folder, "SDL3.dll")) || File.Exists(Path.Combine(folder, "SDL2.dll")) ||
+                Directory.EnumerateFiles(folder, "libScePad*.dll").Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     // Windows keeps a list of programs it treats as games. Game Bar adds to it.

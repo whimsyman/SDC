@@ -19,16 +19,13 @@ internal sealed partial class ControllerWindow
     {
         Header(Head("Input health", 29), Row(
             Btn("Reset counts", () => { _host?.ClearHealth(); Toast("Session counters reset."); }, "refresh", ghost:true).MarginOf(0, 0, 9),
-            Btn("Preview report", () => ReportPreview(), "out")));
+            Btn("Report a problem", ProblemDialog, "warning")));
         var face = Head("0   /   0", 25);
         var dpad = Head("0   /   0", 25);
         var steam = Head("0", 25);
         var hint = Note("", 14);
         var route = Text("No game input yet", 13, Mid, true);
         var counters = Text("", 13, Mid, false, true);
-        var issue = Note("", 13);
-        var toggle = Btn("Automatic reports", ReportSetup, "settings");
-        var reportStatus = Text("", 14, Accent, true);
         var badge = Badge("This session", "Mint", false);
         Border Stats(string label, TextBlock value, string unit)
         {
@@ -64,11 +61,6 @@ internal sealed partial class ControllerWindow
             Sides(Text("D-pad", 14, Mid), Text(DelayLabel(Profile.DpadReleaseMs) +
                 (Profile.FourWayDpad ? "   ·   4-way" : "   ·   8-way"), 14, Accent, true)).MarginOf(0, 6),
             Btn("Tune buttons", TuneButtons, "sliders").MarginOf(0, 15)), 18);
-        var sharing = Card(Stack(Section("Diagnostics & privacy", "info", reportStatus), Divider(),
-            Setting("Automatic GitHub reports", "Opt in to post repeated problems as public issues on whimsyman/SDC using your account.", toggle),
-            issue.MarginOf(0, 9),
-            Row(SmallLink("Preview data", () => ReportPreview(ReportTopic.Automatic)),
-                SmallLink("View issues", () => Try(() => Suite.Open(HealthReport.Issues))).MarginOf(10)).MarginOf(0, 6)), 18);
         long last = 0;
         _render = _ =>
         {
@@ -88,13 +80,8 @@ internal sealed partial class ControllerWindow
             };
             hint.Text = HealthHint(h);
             counters.Text = $"Gaps merged   {h.MergedButtons + h.MergedDpad:N0}     ·     Jumps filtered   {h.Jumps:N0}     ·     Game rumbles   {h.GameRumbles:N0}";
-            bool enabled = _reports?.Consent.Enabled == true;
-            toggle.Content = enabled ? "Turn off" : "Set up";
-            reportStatus.Text = enabled ? "On   ·   @" + _reports?.Consent.Account : "Off";
-            issue.Text = _reports?.Message ?? (_reports?.Consent.Issue is int n ? $"Last public report   ·   #{n}" :
-                "Reports contain counters and modes. Game names, raw input, logs and file paths stay private.");
         };
-        return Stack(dashboard, Columns(owner, controls).MarginOf(0, 15), sharing.MarginOf(0, 15),
+        return Stack(dashboard, Columns(owner, controls).MarginOf(0, 15), ReportsCard().MarginOf(0, 15),
             Sides(Note("Physical / virtual counts cover SDC gamepad output. Remapping can change the totals."), badge).MarginOf(2, 13));
     }
 
@@ -128,7 +115,7 @@ internal sealed partial class ControllerWindow
             LineItem("Windows delivery errors", h.WindowsErrors), LineItem("Game vibration starts", h.GameRumbles),
             LineItem("Haptic output errors", h.FeedbackErrors), Divider(),
             Note(h.Finding == InputFinding.None ? "No recurring fault detected by SDC." : HealthReport.Describe(h.Finding), 14),
-            Row(Btn("Refresh", SignalDetails, "refresh"), Btn("Preview report", () => ReportPreview(), "out").MarginOf(10)).MarginOf(0, 16)), 535);
+            Row(Btn("Refresh", SignalDetails, "refresh"), Btn("Report a problem", ProblemDialog, "warning").MarginOf(10)).MarginOf(0, 16)), 535);
     }
 
     private static string DelayLabel(int n) => n == 0 ? "Off" : n + " ms";

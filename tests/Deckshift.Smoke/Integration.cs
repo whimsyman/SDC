@@ -31,7 +31,8 @@ internal static partial class Program
         QualitySessions();
         ReportingTests().GetAwaiter().GetResult();
         LegacyLoopback();
-        foreach(var kind in new[]{OutputKind.Xbox360, OutputKind.PlayStation2, OutputKind.PlayStation3, OutputKind.DualShock4, OutputKind.DualSense})
+        XboxOneLoopback();
+        foreach(var kind in new[]{OutputKind.Xbox360, OutputKind.PlayStation2, OutputKind.PlayStation3, OutputKind.DualShock4, OutputKind.DualSense, OutputKind.XboxOne})
         {
             var p=new Profile {Output=kind};
             var frame=new Mapper().Map(new DeckState { Buttons=DeckButton.X },p,.004f);

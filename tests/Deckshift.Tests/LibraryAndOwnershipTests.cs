@@ -35,11 +35,16 @@ public sealed class LibraryAndOwnershipTests
                 Linked = linked, Local = local, Desktop = shell });
         Assert.Equal(InputRoute.Sdc, Route());
         Assert.Equal(InputRoute.NativeDesktop, Route(shell: true));
-        Assert.Equal(InputRoute.Sdc, Route(shell: true, local: true));
+        // With the Deck's own mouse chosen, SDC's windows use it too. Its own mouse then works everywhere.
+        Assert.Equal(InputRoute.NativeDesktop, Route(shell: true, local: true));
         Assert.Equal(InputRoute.SteamMenu, Route(menu: true));
         Assert.Equal(InputRoute.SteamGame, Route(game: true));
         Assert.Equal(InputRoute.Sdc, Route(game: true, linked: true));
+        Assert.Equal(InputRoute.NativeDesktop, Route(game: true, local: true));
+        settings.NativeDesktop = false;
         Assert.Equal(InputRoute.Sdc, Route(game: true, local: true));
+        Assert.Equal(InputRoute.Sdc, Route(shell: true, local: true));
+        settings.NativeDesktop = true;
         Assert.Equal(InputRoute.Sdc, Route(steamOpen: false, game: true));
         profile.Output = OutputKind.DualSense;
         Assert.Equal(InputRoute.Sdc, Route(game: true, linked: true));
@@ -138,7 +143,7 @@ public sealed class LibraryAndOwnershipTests
         Assert.Throws<InvalidDataException>(() => PresetLibrary.Executable(file));
 
     [Fact]
-    public void NoNamesKeysLogsIdentifiersOrGameTitlesAppearInPublicData()
+    public void CountersFollowOneHeldPress()
     {
         var meter = new InputMeter();
         var profile = new Profile { Name = "PERSONAL_NAME", Games = ["PRIVATE_GAME.exe"] };
@@ -153,17 +158,10 @@ public sealed class LibraryAndOwnershipTests
         Assert.Equal(1, totals.SentDpad);
         Assert.Equal(1, totals.GameRumbles);
         Assert.Equal(InputFinding.None, totals.Finding);
-        var report = new HealthReport(totals, ReportTopic.DoubleInput);
-        Assert.StartsWith("https://github.com/whimsyman/SDC/issues/new?", report.Draft);
-        Assert.DoesNotContain("PRIVATE_GAME", report.Body);
-        Assert.DoesNotContain("PERSONAL_NAME", report.Body);
-        Assert.DoesNotContain("DeckButton", report.Body);
-        Assert.DoesNotContain(Environment.UserName + "\\", report.Body);
-        Assert.True(report.Draft.Length < 2000);
     }
 
     [Fact]
-    public void SteamPressesHaveNoVirtualOutputAndConsentIsExplicit()
+    public void SteamPressesHaveNoVirtualOutput()
     {
         var meter = new InputMeter();
         for (int i=0; i<3; i++)
@@ -178,15 +176,5 @@ public sealed class LibraryAndOwnershipTests
         Assert.Equal(1, totals.Handoffs);
         Assert.Equal(0, totals.SentFace);
         Assert.Equal(0, totals.RawFace);
-        var now = DateTimeOffset.UtcNow;
-        var finding = InputFinding.ContactBounce;
-        Assert.False(new ReportConsent().CanSend(finding, now));
-        var consent = new ReportConsent { Accepted = ReportConsent.Schema, Account = "test-user" };
-        Assert.False(consent.CanSend(InputFinding.None, now));
-        Assert.True(consent.CanSend(finding, now));
-        Assert.False((consent with { LastAttempt = now.AddHours(-23) }).CanSend(finding, now));
-        Assert.False((consent with { LastRelease = ReleaseVersion.Current.ToString(), LastFinding = finding }).CanSend(finding, now));
-        Assert.False((consent with { Accepted = 0 }).CanSend(finding, now));
-        Assert.False(consent.Disable().CanSend(finding, now));
     }
 }

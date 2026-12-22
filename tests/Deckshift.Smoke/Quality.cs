@@ -27,7 +27,7 @@ internal static partial class Program
         static void Wait(Func<bool> predicate, string message) =>
             Require(SpinWait.SpinUntil(predicate, 6000), message);
         foreach (var kind in new[] { OutputKind.Xbox360, OutputKind.DualShock4, OutputKind.DualSense,
-            OutputKind.PlayStation2, OutputKind.PlayStation3 })
+            OutputKind.PlayStation2, OutputKind.PlayStation3, OutputKind.XboxOne })
         {
             var plan = new Plan(new Profile { Output = kind }, new(), new(true, false), false, false, FocusMode.Game);
             var deck = new TraceDeck();
@@ -92,65 +92,5 @@ internal static partial class Program
         Require(DesktopOutput.Pixel(0, -9000, 0, 1280) * 1280 / 65536 == 0, "Clamp to left edge.");
         Require(DesktopOutput.Pixel(0, 9000, 0, 1280) * 1280 / 65536 == 1279, "Clamp to right edge.");
         Console.WriteLine("Pixel pointer verified across 3,200 positions, negative offsets and screen edges.");
-    }
-
-    private sealed class FakeIssues : IIssueClient
-    {
-        public int Checks, Posts;
-        public string Name = "tester";
-        public bool Fail;
-        public TaskCompletionSource<string>? Hold;
-        public Task<string> Account(CancellationToken stop)
-        {
-            Checks++;
-            return Hold?.Task.WaitAsync(stop) ?? Task.FromResult(Name);
-        }
-        public Task<int> Post(HealthReport report, CancellationToken stop)
-        {
-            Posts++;
-            Require(report.Body.StartsWith("Automatic report") && report.Title.Contains("dropouts"), "Incorrect report.");
-            return Fail ? Task.FromException<int>(new IOException("test")) : Task.FromResult(123);
-        }
-    }
-
-    private static async Task ReportingTests()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var data = new InputHealth { MergedButtons = 4, Samples = 500 };
-        var client = new FakeIssues();
-        var store = new ReportConsent();
-        using var service = new IssueReports(store, client, c => store = c);
-        await service.Check(data, now);
-        Require(client.Checks == 0 && client.Posts == 0, "Automatic data sharing was not off by default.");
-        service.Enable("tester");
-        await service.Check(default, now);
-        Require(client.Checks == 0, "An empty report checked the network.");
-        await service.Check(data, now);
-        Require(store.Issue == 123 && client.Posts == 1 && store.LastAttempt == now, "Issue not recorded.");
-        using var second = new IssueReports(store, client, c => store = c);
-        await second.Check(data with { Interruptions = 4 }, now.AddHours(23));
-        await second.Check(data, now.AddDays(2));
-        Require(client.Posts == 1, "Repeated issue or failed daily cap across app restarts.");
-        client.Name = "other-account";
-        await second.Check(data with { Interruptions = 4 }, now.AddDays(3));
-        Require(!store.Enabled && client.Posts == 1, "Changed GitHub user was allowed to post.");
-        client.Name = "tester";
-        client.Fail = true;
-        using var failure = new IssueReports(new(), client, c => store = c);
-        failure.Enable("tester");
-        await failure.Check(data, now);
-        await failure.Check(data, now.AddHours(20));
-        Require(client.Posts == 2 && failure.Message != null && store.Issue == null, "Unconfirmed POST retried or marked successful.");
-        client.Hold = new();
-        var task = failure.Check(data, now.AddDays(2));
-        Require(failure.Busy, "Account check did not start.");
-        failure.Disable();
-        await task;
-        Require(!store.Enabled && client.Posts == 2, "Disabling while in progress did not cancel the pending report.");
-        using var noStorage = new IssueReports(new ReportConsent { Accepted = 1, Account = "tester" }, client, _ => throw new IOException());
-        client.Hold = null;
-        await noStorage.Check(data, now);
-        Require(client.Posts == 2, "Posted without a durable rate limit.");
-        Console.WriteLine("Mock issue sink passed opt-in, identity, daily cap, deduplication, offline, cancellation and storage failure.");
     }
 }

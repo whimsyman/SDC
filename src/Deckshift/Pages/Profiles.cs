@@ -135,6 +135,7 @@ internal sealed partial class ControllerWindow
                 Switch("Steam button shortcuts", Profile.SteamShortcuts, on => { Profile.SteamShortcuts = on; Changed(); })));
         return Stack(UpdateCard().MarginOf(0, 0, 0, 16), Card(Stack(Head("Windows"), Divider(14),
             Setting("Input device", _config.Source.Name, Btn("Choose input", InputDialog, "game")), Divider(),
+            AutomaticSwitch(), Divider(),
             Setting("Launch SDC at sign-in", "Start quietly in the system tray for this account.", launch), Divider(),
             Setting("Close to tray", "Keep controller output running when the window closes.",
                 Switch("Close to tray", _config.CloseToTray, on => { _config.CloseToTray = on; Changed(); })), Divider(),
@@ -144,7 +145,7 @@ internal sealed partial class ControllerWindow
                 Switch("Profile notifications", _config.NotifyChanges, on => { _config.NotifyChanges = on; Changed(); })))),
             Card(vibration).MarginOf(0, 16),
             Card(Stack(Head("Compatibility"), Divider(14),
-                Setting("Game input & reporting", "Choose which app handles your games, check for duplicates and manage public reports.",
+                Setting("Game input", "Choose which app handles your games and check for duplicates.",
                     Btn("Input health", () => Navigate("health"), "target")),
                 Divider(), Setting("Steam and the Deck", "Keep your SDC layout in Steam games, or let Steam use the built-in controls.", Btn("Choose", SteamAccessDialog, "game")),
                 Divider(), Setting("Virtual gamepad drivers", "Check USB/IP and ViGEmBus availability.", Btn("Driver setup", DriverDialog, "driver")),
@@ -153,6 +154,7 @@ internal sealed partial class ControllerWindow
             )).MarginOf(0, 16),
             Card(Setting("Desktop controls", "Right pad or right stick moves the pointer. R2 and right pad click select. L2 and left pad click open context menus. Swipe the left pad to scroll. Use A to select, B to close, Y for Tab and X for the keyboard.",
                 Btn("Select Desktop", () => { SwitchOutput(OutputKind.KeyboardMouse); Navigate("home"); }, "keyboard"))).MarginOf(0, 16),
+            ReportsCard().MarginOf(0, 0, 0, 16),
             Card(Setting("SDC " + ReleaseVersion.Current, "Local profiles and diagnostic logs.",
                 Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
                     Btn("Exit SDC", _exit, "exit", ghost:true).MarginOf(10)))).MarginOf(0, 16));

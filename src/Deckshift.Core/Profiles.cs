@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Deckshift.Core;
 
-public enum OutputKind { Xbox360, DualShock4, DualSense, KeyboardMouse, SteamInput, PlayStation2, PlayStation3 }
+public enum OutputKind { Xbox360, DualShock4, DualSense, KeyboardMouse, SteamInput, PlayStation2, PlayStation3, XboxOne }
 public enum PadMode { Automatic, Mouse, Scroll, DPad, LeftStick, RightStick, Touchpad, Off }
 public enum StickMode { LeftStick, RightStick, Mouse, Wasd, Arrows, DPad, Off }
 public enum Curve { Linear, Precise, Quick, Cubic, Gentle }
@@ -126,7 +126,8 @@ public sealed class Profile
     [JsonIgnore] public bool ClassicPad => Output is OutputKind.PlayStation2 or OutputKind.PlayStation3;
     [JsonIgnore] public bool Touchpad => Output is OutputKind.DualShock4 or OutputKind.DualSense;
     [JsonIgnore] public bool PlayStation => Touchpad || ClassicPad;
-    [JsonIgnore] public bool Virtual => Output == OutputKind.Xbox360 || PlayStation;
+    [JsonIgnore] public bool Xbox => Output is OutputKind.Xbox360 or OutputKind.XboxOne;
+    [JsonIgnore] public bool Virtual => Xbox || PlayStation;
     [JsonIgnore] public bool DesktopLayout => Output == OutputKind.KeyboardMouse && LeftStick.Mode == StickMode.Arrows;
     [JsonIgnore] public bool ViceKeys => ViceCity == VicePreset.PcKeys && Output == OutputKind.KeyboardMouse;
 
@@ -249,6 +250,7 @@ public sealed class AppSettings
     public List<Profile> Profiles { get; set; } = Profile.Presets();
     public Guid SelectedId { get; set; }
     public bool LinkGames { get; set; } = true;
+    public bool AutoController { get; set; } = true;
     public bool DesktopOnShell { get; set; } = true;
     public bool NativeDesktop { get; set; } = true;
     public bool SteamMenus { get; set; } = true;

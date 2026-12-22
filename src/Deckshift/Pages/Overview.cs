@@ -36,7 +36,7 @@ internal sealed partial class ControllerWindow
         profile.MinHeight = 46;
         var active = Card(Stack(Sides(Row(Ui.Icon("profiles", 18, Accent).MarginOf(0, 0, 9), Text(Profile == _config.Selected ? "Active profile" : "Game profile", 15, High, true)),
                 SmallLink("Manage", () => Navigate("profiles"))).MarginOf(0, 0, 0, 11), profile), 18);
-        var outputs = Segments(new[] { (OutputKind.Xbox360, "Xbox"), (OutputKind.PlayStation2, "PS2"),
+        var outputs = Segments(new[] { (OutputKind.Xbox360, "Xbox 360"), (OutputKind.XboxOne, "Xbox One"), (OutputKind.PlayStation2, "PS2"),
             (OutputKind.PlayStation3, "PS3"), (OutputKind.DualShock4, "PS4"), (OutputKind.DualSense, "PS5") },
             Profile.Output, SwitchOutput, 38);
         var emulation = Card(Stack(Sides(Row(Ui.Icon("game", 20, Accent).MarginOf(0, 0, 9), Text("Virtual controller", 15, High, true)),
@@ -46,7 +46,7 @@ internal sealed partial class ControllerWindow
         string? last = null;
         _status = () =>
         {
-            var current = $"{_config.Paused}-{_state.Connected}-{_state.Active}-{_state.Connecting}-{_state.Error}-{_state.Backend}-{_drivers}-{_handoff}-{_steam.Open}-{_steam.DeckHidden}-{Effective.Id}";
+            var current = $"{_config.Paused}-{_state.Connected}-{_state.Active}-{_state.Connecting}-{_state.Error}-{_state.Backend}-{_drivers}-{_handoff}-{_steam.Open}-{_steam.DeckHidden}-{Effective.Id}-{_choice}";
             if (last == current) return;
             last = current;
             state.Content = _config.Paused ? Badge("Paused", "Low")
@@ -54,7 +54,7 @@ internal sealed partial class ControllerWindow
             bottom.Content = HomeStatus();
         };
         _render = live => diagram.State = live.Raw;
-        return Stack(art, Columns(active, emulation, 16, .82).MarginOf(0, 16), bottom.MarginOf(0, 16));
+        return Stack(art, Columns(active, emulation, 16, .62).MarginOf(0, 16), bottom.MarginOf(0, 16));
     }
 
     private static Button SmallLink(string label, Action action)
@@ -87,6 +87,9 @@ internal sealed partial class ControllerWindow
             (title, detail, icon, button, action) = ("Set up virtual controllers", "Install the USB/IP driver for Xbox and PlayStation gamepads.", "download", "Set up driver", DriverDialog);
             primary = true;
         }
+        else if (_choice is { } picked)
+            (title, detail, icon, button, action) = ("Automatic  ·  " + (picked.Keys == KeyLayout.None ? Labels.Describe(picked.Output) : "Keyboard & mouse"),
+                picked.Reason, "game", "Options", OutputDialog);
         else if (!_state.Connected)
             (title, detail, icon, button, action) = ("Looking for built-in controls", "Run SDC on your Deck or choose a wired PS3 controller or PS2 USB adapter.", "info", "Choose input", InputDialog);
         else if (Effective.ClassicPad || Effective.ViceKeys)
@@ -110,12 +113,18 @@ internal sealed partial class ControllerWindow
         return box;
     }
 
+    private DockPanel AutomaticSwitch() => Option("Fit every game automatically",
+        "Pick your controller once. When a game can’t use it, SDC switches to one it can use, or to keyboard and mouse. Linked games keep their own profile.",
+        _config.AutoController, on => { _config.AutoController = on; Changed(); });
+
     private void OutputDialog()
     {
-        var body = Stack(Note("Gamepad modes use the button layout in your current game profile. Desktop and Steam Input switch to their own profiles.", 14).MarginOf(0, 0, 0, 14));
+        var body = Stack(AutomaticSwitch(), Divider(14),
+            Note("Gamepad modes use the button layout in your current game profile. Desktop and Steam Input switch to their own profiles.", 14).MarginOf(0, 0, 0, 14));
         foreach (var (output, hint) in new[]
         {
-            (OutputKind.Xbox360, "XInput for most Windows games"),
+            (OutputKind.Xbox360, "Works with most Windows games"),
+            (OutputKind.XboxOne, "Same buttons as Xbox 360, shown as an Xbox One controller. Needs USB/IP"),
             (OutputKind.PlayStation2, "Classic gamepad with digital L2 and R2"),
             (OutputKind.PlayStation3, "Classic gamepad with extra analog trigger axes"),
             (OutputKind.DualShock4, "PS4 buttons, motion and touch"),
@@ -195,10 +204,10 @@ internal sealed partial class ControllerWindow
             Note("Steam and SDC can both read the Deck. Use SDC everywhere tells Steam to ignore it, so your layout stays the same in every game. Otherwise SDC steps aside in Steam’s menus and in games which use Steam Input.", 14).MarginOf(0, 6),
             Row(Btn("Steam and the Deck", SteamAccessDialog, "game", true)).MarginOf(0, 8),
             Divider(14), Head("A game shows no controller or different binds", 16),
-            Note("Select an output before starting the game. Then check Steam → Settings → Controller. Turn off Steam Input for Xbox and PlayStation controllers, or Steam can remap SDC’s virtual controller too. For one game, use Properties → Controller → Disable Steam Input. Games without any controller support need the WASD & mouse profile.", 14).MarginOf(0, 6),
+            Note("Keep Fit every game automatically on and use SDC everywhere. SDC then picks an Xbox, PlayStation or keyboard layout the game can use. In Steam → Settings → Controller, leave the Xbox option off and set the PlayStation option to Enabled in Games w/o Support. If one game still ignores the controller, use Properties → Controller → Disable Steam Input for it and restart the game.", 14).MarginOf(0, 6),
             Divider(17), Head("Use Steam’s own layout", 16),
             Note("Choose the Steam Input profile to let Steam manage the Deck itself. You can also choose Prefer Steam in Input health. The virtual controller disconnects while Steam owns the Deck.", 14).MarginOf(0, 6),
-            Divider(17), Note("Some games only accept XInput. A PlayStation profile can also appear as an audio device. Keep the Deck speakers selected in Windows sound settings.", 14),
+            Divider(17), Note("A PlayStation profile can also appear as an audio device. Keep the Deck speakers selected in Windows sound settings.", 14),
             Row(Btn("Windows controllers", () => Try(() => Suite.Open("joy.cpl")), "game"),
                 Btn("Open Steam", () => Try(() => Suite.Open("steam://open/settings/controller")), "out", ghost: true).MarginOf(8),
                 Btn("Input health", () => Navigate("health"), ghost: true).MarginOf(8)).MarginOf(0, 18)

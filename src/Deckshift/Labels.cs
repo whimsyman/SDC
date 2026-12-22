@@ -6,7 +6,8 @@ internal static class Labels
 {
     public static string Describe<T>(T value) => value switch
     {
-        OutputKind.Xbox360 => "Xbox 360", OutputKind.DualShock4 => "PS4 · DualShock 4",
+        OutputKind.Xbox360 => "Xbox 360", OutputKind.XboxOne => "Xbox One",
+        OutputKind.DualShock4 => "PS4 · DualShock 4",
         OutputKind.PlayStation2 => "PS2 · DirectInput", OutputKind.PlayStation3 => "PS3 · DirectInput",
         OutputKind.DualSense => "PS5 · DualSense", OutputKind.SteamInput => "Steam Input",
         OutputKind.KeyboardMouse => "Keyboard & mouse",

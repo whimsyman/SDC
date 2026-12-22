@@ -2,6 +2,7 @@ using System.Windows.Threading;
 
 namespace DeckManager;
 
+// StayInGame and FocusPanel come from older versions. Automatic now covers both.
 internal enum OverlayMode { Automatic, StayInGame, FocusPanel, XboxGameBar }
 
 internal sealed class ManagerSettings
@@ -21,7 +22,7 @@ internal sealed class ManagerSettings
         Opacity = Math.Clamp(Opacity, 70, 100);
         Step = Math.Clamp(Step, 1, 10);
         HudCorner = Math.Clamp(HudCorner, 0, 3);
-        if (!Enum.IsDefined(OverlayMode)) OverlayMode = OverlayMode.Automatic;
+        if (OverlayMode != OverlayMode.XboxGameBar) OverlayMode = OverlayMode.Automatic;
         if (PreferredModel is not (DeckModel.Lcd or DeckModel.Oled)) PreferredModel = DeckModel.Lcd;
     }
 }
@@ -42,8 +43,15 @@ internal sealed class ManagerState : IDisposable
     public bool IsDeck => Model != DeckModel.Unknown;
     public ManagerSettings Settings { get; }
     public SystemReadings Current { get; private set; } = new();
-    public string? Profile { get; private set; }
-    public int? Haptics { get; private set; }
+    public SdcStatus? Sdc { get; private set; }
+    // True when something changed.
+    public bool ReadSdc()
+    {
+        if (Preview) return false;
+        var before = Sdc;
+        Sdc = ProfileStatus.Current();
+        return before != Sdc;
+    }
     public event Action? Updated;
     public event Action<string>? Error;
     public event Action<string>? Notice;
@@ -66,8 +74,8 @@ internal sealed class ManagerState : IDisposable
     {
         Model = model;
         Current = sample;
-        Profile = activeProfile;
-        Haptics = activeProfile == null ? null : 80;
+        Sdc = activeProfile == null ? null : new() { Profile = activeProfile, Controller = "PS5 DualSense", Output = OutputKind.DualSense,
+            Automatic = true, Connected = true, SdcMouse = true, Haptics = 80, Game = "ULTRAKILL" };
     }
 
     public void Changed()
@@ -95,8 +103,7 @@ internal sealed class ManagerState : IDisposable
             if (_disposed || revision != _revision) return;
             if (_writing || _displayPending) result = result with { Brightness = Current.Brightness };
             Current = result;
-            Profile = ProfileStatus.Current(out var level);
-            Haptics = level;
+            ReadSdc();
             Record(CpuHistory, Current.Cpu); Record(RamHistory, Current.Memory);
             Updated?.Invoke();
         }

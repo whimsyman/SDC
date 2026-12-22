@@ -8,6 +8,7 @@ public partial class App : Application
     private ControllerWindow? _controller;
     private Tray? _tray;
     private ProfileStatus? _summary;
+    private Diagnostics? _reports;
     private bool _quitting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -45,8 +46,10 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        _reports = Diagnostics.Start("SDC");
         LoadTheme(false);
         _controller = new ControllerWindow(ExitApp);
+        _controller.StartReports(_reports);
         MainWindow = _controller;
         _tray = new Tray("SDC", _controller.Reveal, ExitApp,
             ("Quick settings", () => _controller.Try(() => Suite.Request(Signal.TogglePanel))),
@@ -54,17 +57,19 @@ public partial class App : Application
             ("Mouse & haptics", () => { _controller.Reveal(); _controller.ShowFeel(false); }),
             ("Next profile", _controller.NextProfile),
             ("Pause / resume", _controller.TogglePause),
+            ("Report a problem", () => { _controller.Reveal(); _controller.ProblemDialog(); }),
             ("App updates", _controller.OpenUpdates));
         _controller.StartUpdates(_tray, Signal.QuitManager);
         _controller.SentToTray += () => _tray.Hidden("SDC");
         _controller.StatusText += _tray.Update;
         _summary = new ProfileStatus();
-        _controller.ProfileText += _summary.Publish;
+        _controller.StatusChanged += _summary.Publish;
         _controller.ProfileNotice += name => _tray.Notify("SDC · Profile", name);
         _controller.SteamNotice += message => _tray.Notify("SDC · Steam", message);
         _instance.Listen([Signal.ShowController, Signal.NextProfile, Signal.PreviousProfile, Signal.TogglePause, Signal.ControllerSetup,
             Signal.QuitController, Signal.EditOverlay, Signal.OpenHaptics, Signal.HapticsDown, Signal.HapticsUp,
-            Signal.OpenHealth, Signal.OpenProfiles], Handle);
+            Signal.OpenHealth, Signal.OpenProfiles, Signal.NextController, Signal.PreviousController,
+            Signal.ToggleAutomatic, Signal.ToggleMouse, Signal.ReconnectController, Signal.ReportProblem, Signal.Screenshot], Handle);
         SystemEvents.PowerModeChanged += PowerChanged;
         SystemEvents.SessionSwitch += SessionChanged;
         if (!hidden) Handle(requested);
@@ -84,6 +89,13 @@ public partial class App : Application
             case Signal.HapticsUp: _controller.AdjustHaptics(5); break;
             case Signal.TogglePause: _controller.TogglePause(); break;
             case Signal.NextProfile: _controller.NextProfile(); break;
+            case Signal.NextController: _controller.NextController(1); break;
+            case Signal.PreviousController: _controller.NextController(-1); break;
+            case Signal.ToggleAutomatic: _controller.ToggleAutomatic(); break;
+            case Signal.ToggleMouse: _controller.ToggleMouse(); break;
+            case Signal.ReconnectController: _controller.Reconnect(); break;
+            case Signal.ReportProblem: _controller.Reveal(); _controller.ProblemDialog(); break;
+            case Signal.Screenshot: ControllerWindow.Screenshot(); break;
             case Signal.PreviousProfile: _controller.PreviousProfile(); break;
             case Signal.ControllerSetup: _controller.Reveal(); _controller.DriverDialog(); break;
             default: _controller.Reveal(); break;
@@ -114,6 +126,7 @@ public partial class App : Application
         SystemEvents.PowerModeChanged -= PowerChanged;
         SystemEvents.SessionSwitch -= SessionChanged;
         _controller?.Stop();
+        _reports?.Dispose();
         _tray?.Dispose();
         _summary?.Dispose();
         _instance?.Dispose();

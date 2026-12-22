@@ -35,10 +35,65 @@ internal sealed class SteamClient
 
     public bool GameChanged => Open && RunningGame != _app;
 
+    // Steam keeps a copy of every owned game's store details on this PC. Reading it takes a
+    // moment, so it happens in the background and only repeats when a new game appears.
+    private volatile IReadOnlyList<GameInfo>? _games;
+    private readonly HashSet<string> _missing = new(StringComparer.OrdinalIgnoreCase);
+    private Task? _reading;
+    private long _readAgain;
+    public uint App { get => _app; internal set => _app = value; }
+    public bool Reading => _reading is { IsCompleted: false };
+    internal void Use(IReadOnlyList<GameInfo> games) { _games = games; _readAgain = long.MaxValue; }
+
+    public GameInfo? Game(uint app, string folder = "")
+    {
+        if (app == 0 && folder.Length == 0) return null;
+        GameInfo? found = null;
+        foreach (var game in _games ?? [])
+        {
+            // Several entries can share a folder, such as a game and its server.
+            if (folder.Length != 0 && !game.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)) continue;
+            if (folder.Length == 0 && game.App != app) continue;
+            if (found == null || game.App == app || game.Game && !found.Game && found.App != app) found = game;
+        }
+        // Look once more for a game bought or installed after the list was read.
+        if (found == null && _missing.Add(folder.Length != 0 ? folder : app.ToString())) ReadGames();
+        return found;
+    }
+
+    public void ReadGames()
+    {
+        long now = Environment.TickCount64;
+        if (now < _readAgain || Reading || Folder is not { } folder) return;
+        _readAgain = now + 20000;
+        _reading = Task.Run(() =>
+        {
+            var games = new List<GameInfo>();
+            string cache = Path.Combine(folder, "appcache");
+            string[] files = Directory.Exists(Path.Combine(cache, "appinfo"))
+                ? Directory.GetFiles(Path.Combine(cache, "appinfo"), "appinfo_*.vdf") : [Path.Combine(cache, "appinfo.vdf")];
+            foreach (string file in files)
+            {
+                try
+                {
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    if (stream.Length > 512 * 1024 * 1024) continue;
+                    var data = new byte[stream.Length];
+                    stream.ReadExactly(data);
+                    games.AddRange(SteamGames.Read(data));
+                }
+                // Steam may be writing this file. The next look reads it again.
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            }
+            if (games.Count > 0) _games = games;
+        });
+    }
+
     // Steam rewrites these files while it runs. Read one again only when it changes.
     public void Refresh()
     {
         Open = Running();
+        if (Open && _games == null) ReadGames();
         uint app = RunningGame;
         bool another = app != _app;
         _app = app;

@@ -54,7 +54,6 @@ internal sealed partial class ControllerWindow
 
     public override void Dismiss()
     {
-        _accountCheck?.Cancel();
         _calibrationTimer?.Stop(); _calibrationTimer = null;
         base.Dismiss();
     }

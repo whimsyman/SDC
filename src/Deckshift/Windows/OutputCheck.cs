@@ -11,7 +11,7 @@ internal static class OutputCheck
 
     public static string Inspect(OutputKind kind)
     {
-        if (kind == OutputKind.Xbox360)
+        if (kind is OutputKind.Xbox360 or OutputKind.XboxOne)
         {
             var active = new List<int>();
             for (uint i = 0; i < 4; i++) if (XInputGetState(i, out _) == 0) active.Add((int)i + 1);

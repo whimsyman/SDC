@@ -6,7 +6,7 @@ public enum InputRoute { Sdc, NativeDesktop, SteamMenu, SteamGame, SteamAlways, 
 public enum Surface { Desktop, Mixed, Game }
 
 public readonly record struct ForegroundApp(string Name, uint Id = 0, bool SteamLibrary = false, bool GameLibrary = false,
-    bool KnownGame = false, bool Fullscreen = false, bool Elevated = false);
+    bool KnownGame = false, bool Fullscreen = false, bool Elevated = false, string SteamFolder = "", bool PlayStationFiles = false);
 
 public readonly record struct RouteContext
 {
@@ -22,6 +22,8 @@ public readonly record struct RouteContext
     public bool Protected { get; init; }
     public bool Linked { get; init; }
     public bool Local { get; init; }
+    // The input tester has to read the Deck itself.
+    public bool Testing { get; init; }
 }
 
 public static class InputRouting
@@ -58,6 +60,17 @@ public static class InputRouting
         image.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase) ||
         image.Contains("/steamapps/common/", StringComparison.OrdinalIgnoreCase);
 
+    // The game's own folder inside a Steam library.
+    public static string SteamFolder(ReadOnlySpan<char> image)
+    {
+        const string library = @"\steamapps\common\";
+        int start = image.IndexOf(library, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return "";
+        var rest = image[(start + library.Length)..];
+        int end = rest.IndexOf('\\');
+        return end < 0 ? "" : rest[..end].ToString();
+    }
+
     public static bool GameLibrary(ReadOnlySpan<char> image)
     {
         if (image.Contains(@"\Epic Games\Launcher\", StringComparison.OrdinalIgnoreCase)) return false;
@@ -88,15 +101,15 @@ public static class InputRouting
         if (settings.YieldToSteam && now.SteamOpen) return InputRoute.SteamAlways;
         if (settings.Source.External) return InputRoute.Sdc;
         if (now.Protected) return InputRoute.NativeDesktop;
-        if (now.Local) return InputRoute.Sdc;
+        bool deckMouse = settings.DesktopOnShell && settings.NativeDesktop && (profile.Virtual || profile.ViceKeys);
+        // SDC's own window uses the same mouse as every other app.
+        if (now.Local) return deckMouse && !now.Testing ? InputRoute.NativeDesktop : InputRoute.Sdc;
         if (now.SteamOpen && !now.DeckHidden && !now.SteamInputOff)
         {
             if (now.SteamMenu && settings.SteamMenus) return InputRoute.SteamMenu;
             if (now.SteamGame && settings.SteamGames && !now.Linked && profile.Virtual) return InputRoute.SteamGame;
         }
-        if (now.Desktop && settings.DesktopOnShell && settings.NativeDesktop && (profile.Virtual || profile.ViceKeys))
-            return InputRoute.NativeDesktop;
-        return InputRoute.Sdc;
+        return now.Desktop && deckMouse ? InputRoute.NativeDesktop : InputRoute.Sdc;
     }
 
     public static bool Steam(this InputRoute route) => route is InputRoute.SteamMenu or InputRoute.SteamGame

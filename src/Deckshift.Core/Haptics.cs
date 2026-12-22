@@ -19,6 +19,7 @@ public sealed class HapticSettings
     public bool PadClicks { get; set; } = true;
     public bool ScrollTicks { get; set; } = true;
     public bool PadTexture { get; set; }
+    public bool PointerTicks { get; set; } = true;
     public bool MotorTaps { get; set; }
     public bool PulseRumble { get; set; }
     public bool BoostQuiet { get; set; } = true;
@@ -29,7 +30,7 @@ public sealed class HapticSettings
         Buttons = preset == HapticPreset.Balanced ? ButtonFeedback.Auto : ButtonFeedback.Off;
         Touch = preset == HapticPreset.DeckTouch ? 58 : 80;
         TriggerClicks = preset == HapticPreset.Balanced;
-        ScrollTicks = PadClicks = preset != HapticPreset.GameOnly;
+        ScrollTicks = PadClicks = PointerTicks = preset != HapticPreset.GameOnly;
         PadTexture = preset == HapticPreset.DeckTouch;
         BoostQuiet = preset == HapticPreset.Balanced;
     }
@@ -97,6 +98,9 @@ public sealed class HapticMixer
         in MappedFrame mapped, long now, bool allowLocal = true)
     {
         var settings = p.Haptics;
+        var pointer = mapped.Pointer;
+        // Moving the mouse ticks like the Deck's own mouse. Other swipes tick only when asked to.
+        bool Ticks(bool moved, PointerSource pad) => moved && (settings.PadTexture || settings.PointerTicks && pointer == pad);
         var active = Tuning.WithThresholds(input, p, _held);
         var rising = active & ~_held | mapped.Tap;
         bool textureL = Moved(active, DeckButton.LeftPadTouch, input.LeftPad, ref _leftAnchor) &&
@@ -147,9 +151,9 @@ public sealed class HapticMixer
                     levels = Sides(!right, right, 185);
                     source = HapticSource.Scroll;
                 }
-                else if (settings.PadTexture && !mapped.RejectedJump && (textureL || textureR) && now >= _nextTick)
+                else if (!mapped.RejectedJump && now >= _nextTick && (Ticks(textureL, PointerSource.LeftPad) || Ticks(textureR, PointerSource.RightPad)))
                 {
-                    levels = Sides(textureL, textureR, 165);
+                    levels = Sides(Ticks(textureL, PointerSource.LeftPad), Ticks(textureR, PointerSource.RightPad), 165);
                     source = HapticSource.Texture;
                 }
                 levels = Scale(levels, p, settings.Touch);

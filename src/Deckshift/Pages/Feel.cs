@@ -46,6 +46,33 @@ internal sealed partial class ControllerWindow
             }
             return -1;
         }
+        // Every setting on this page belongs to SDC's mouse. Changing one makes it the mouse everywhere.
+        var owner = new ContentControl();
+        var ownerHint = Note("", 14);
+        bool Original() => _config.NativeDesktop && _config.DesktopOnShell && (Profile.Virtual || Profile.ViceKeys);
+        void ShowOwner()
+        {
+            owner.Content = Segments(new[] { (false, "SDC mouse"), (true, "Deck’s own mouse") }, Original(), original =>
+            {
+                _config.NativeDesktop = original;
+                if (!original) _config.DesktopOnShell = true;
+                Changed(true);
+            }, 40);
+            ownerHint.Text = Original()
+                ? "The Deck moves the mouse by itself in every window, with its built-in speed and ticks. Change any setting below to switch to SDC’s mouse."
+                : "SDC moves the mouse in every window, open or minimized, with the speed, acceleration and ticks you set here. Windows running as administrator still use the Deck’s own mouse.";
+        }
+        void Tune()
+        {
+            if (Original())
+            {
+                _config.NativeDesktop = false;
+                ShowOwner();
+                Toast("SDC’s mouse is now on everywhere, so your settings apply in every window.");
+            }
+            Changed();
+        }
+        ShowOwner();
         int previous = -2;
         void MarkPreset()
         {
@@ -58,12 +85,13 @@ internal sealed partial class ControllerWindow
                 mouse.PadSpeed = v.PadSpeed; mouse.StickSpeed = v.StickSpeed; mouse.ScrollSpeed = v.ScrollSpeed;
                 mouse.StickCenter = v.StickCenter; mouse.Stability = v.Stability; mouse.Smoothing = v.Smoothing;
                 mouse.Acceleration = v.Acceleration;
-                Changed(true);
+                Tune();
+                RefreshPage();
             }, 37);
         }
         MarkPreset();
         FrameworkElement SliderFor(string title, int value, int min, int max, Action<int> assign) =>
-            Range(title, value, min, max, v => { assign(v); Changed(); MarkPreset(); preview.InvalidateVisual(); });
+            Range(title, value, min, max, v => { assign(v); Tune(); MarkPreset(); preview.InvalidateVisual(); });
         FrameworkElement Legend(string label, Brush ink) =>
             Row(new Ellipse { Width = 7, Height = 7, Fill = ink }.MarginOf(0, 0, 6), Text(label, 12, Mid));
         var chart = Stack(preview, Sides(Text("Sample motion", 12, Low),
@@ -83,20 +111,21 @@ internal sealed partial class ControllerWindow
             SliderFor("Mouse stick deadzone", mouse.StickCenter, 0, 40, v => mouse.StickCenter = v).MarginOf(0, 7)), 18);
         var precision = Card(Stack(Section("Fine control", "sticks"), Divider(),
             Option("Touch for precision", "Rest a thumb on the left stick in Desktop mode or while holding Steam.",
-                mouse.TouchPrecision, on => { mouse.TouchPrecision = on; Changed(); }),
+                mouse.TouchPrecision, on => { mouse.TouchPrecision = on; Tune(); }),
             SliderFor("Precision speed", mouse.PrecisionSpeed, 10, 80, v => mouse.PrecisionSpeed = v).MarginOf(0, 13),
             Note("For games, assign Hold for precision to a grip in Button mapping.").MarginOf(0, 6)), 18);
         var guard = Card(Stack(Section("Accidental movement", "pads"), Divider(),
             Option("Click guard", "Keep the pointer steady as you press.",
-                mouse.ClickGuard, on => { mouse.ClickGuard = on; Changed(); }), Divider(9),
+                mouse.ClickGuard, on => { mouse.ClickGuard = on; Tune(); }), Divider(9),
             Option("Trackpad priority", "Ignore stick drift while using the pad.",
-                mouse.PadPriority, on => { mouse.PadPriority = on; Changed(); }), Divider(9),
+                mouse.PadPriority, on => { mouse.PadPriority = on; Tune(); }), Divider(9),
             Option("Reject jumps", "Discard isolated position spikes.",
-                mouse.RejectJumps, on => { mouse.RejectJumps = on; Changed(); })), 18);
+                mouse.RejectJumps, on => { mouse.RejectJumps = on; Tune(); })), 18);
         _render = live =>
         {
             var input = live.Output;
             status.Text = _handoff || Profile.Output == OutputKind.SteamInput ? "Steam Input owns the controls" :
+                Original() ? "The Deck’s own mouse is in use" :
                 _config.Paused ? "SDC is paused" : !live.Connected ? "Waiting for " + _config.Source.Name :
                 (input.Pointer switch { PointerSource.LeftPad => "Left pad", PointerSource.RightPad => "Right pad",
                     PointerSource.Stick => "Mouse stick", PointerSource.Gyro => "Gyro", PointerSource.Glide => "Gliding", _ => "Pointer at rest" })
@@ -105,21 +134,24 @@ internal sealed partial class ControllerWindow
         var response = Card(Stack(Section("Desktop response", "speed", ProfilePicker(195)), Divider(),
             Option("Use separate pointer settings", "Save speed, acceleration and gestures with this preset. Turning off returns to the shared settings.",
                 Profile.PointerOverride != null, on => { Profile.PointerOverride = on ? SettingsFile.Clone(_config.Pointer) : null; Changed(true); }),
-            Divider(12), Option("Original Deck mouse", "Let the Deck or Steam handle the pointer outside games when a gamepad profile is selected. Applies across presets.",
-                _config.NativeDesktop, on => { _config.NativeDesktop = on; Changed(); }), Divider(12),
+            Divider(12),
             Columns(SliderFor("Acceleration", mouse.Acceleration, 0, 85, v => mouse.Acceleration = v),
                 SliderFor("Trackball glide", mouse.Inertia, 0, 100, v => mouse.Inertia = v), 27),
             Columns(Note("Higher values slow small motions while keeping fast swipes. Set to zero for linear movement."),
                 Note("Carry a right-pad flick past lift-off. Touch or click to stop. Zero stops on lift."), 27),
             Divider(12), Option("Consistent pixel speed", "Apply SDC’s curve once on the desktop. Games using mouse aiming keep relative input.",
-                mouse.PixelPointer, on => { mouse.PixelPointer = on; Changed(); })), 18);
-        return Stack(Card(Columns(intro, chart, 28, 1.2)), response.MarginOf(0, 15), Columns(speed, filters).MarginOf(0, 15),
+                mouse.PixelPointer, on => { mouse.PixelPointer = on; Tune(); })), 18);
+        var feel = Profile.Haptics;
+        var everywhere = Card(Stack(Section("Mouse outside games", "screen"), ownerHint.MarginOf(0, 8, 0, 13), owner, Divider(13),
+            Option("Ticks while moving", "Feel light ticks as the pointer moves, like the Deck’s own mouse.", feel.PointerTicks,
+                on => { feel.PointerTicks = on; Tune(); })), 18);
+        return Stack(everywhere.MarginOf(0, 0, 0, 15), Card(Columns(intro, chart, 28, 1.2)), response.MarginOf(0, 15), Columns(speed, filters).MarginOf(0, 15),
             Columns(precision, guard).MarginOf(0, 15),
             Card(Stack(Section("Windows gestures", "buttons"), Divider(),
                 Option("Tap to click", "On the desktop, tap the right pad for left click or the left pad for right click. Press to drag.",
-                    mouse.TapToClick, on => { mouse.TapToClick = on; Changed(); }), Divider(10),
+                    mouse.TapToClick, on => { mouse.TapToClick = on; Tune(); }), Divider(10),
                 Option("Reverse scrolling", "Flip the direction of all trackpad scrolling.", mouse.ReverseScroll,
-                    on => { mouse.ReverseScroll = on; Changed(); }))).MarginOf(0, 15),
+                    on => { mouse.ReverseScroll = on; Tune(); }))).MarginOf(0, 15),
             Card(Setting("Still seeing two inputs?", "Use one desktop layout at a time. If Steam also controls the cursor, check your Steam Input settings.",
                 Btn("Steam help", SteamHelp, "info"))).MarginOf(0, 15),
             Sides(Note("R2 or right pad for left click   ·   L2 or left pad for right click   ·   Left pad to scroll"),

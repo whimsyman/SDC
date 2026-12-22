@@ -116,6 +116,8 @@ internal sealed class PanelNavigator
         var rising = mask & ~_previous;
         if ((rising & DeckButton.B) != 0) _send(Signal.PanelBack);
         else if ((rising & DeckButton.A) != 0) _send(Signal.PanelAccept);
+        else if ((rising & DeckButton.R1) != 0) _send(Signal.PanelNextTab);
+        else if ((rising & DeckButton.L1) != 0) _send(Signal.PanelPreviousTab);
         else if (direction != 0 && ((rising & direction) != 0 || now >= _repeat))
         {
             _send((direction & DeckButton.Up) != 0 ? Signal.PanelUp :

@@ -9,8 +9,6 @@ internal sealed partial class ControllerWindow : Shell
     private readonly AppSettings _config;
     private readonly string _settingsPath;
     private readonly ControllerHost? _host;
-    private readonly IssueReports? _reports;
-    private long _nextReportCheck;
     private readonly DispatcherTimer _ui = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly DispatcherTimer _environment = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(320) };
@@ -18,6 +16,7 @@ internal sealed partial class ControllerWindow : Shell
     private readonly bool _preview;
     private volatile AppSettings _snapshot;
     private DriverProbe _drivers;
+    internal DriverProbe Drivers { set => _drivers = value; }
     private LiveState _state = new();
     private string? _currentExe;
     private string? _skipExe;
@@ -34,7 +33,7 @@ internal sealed partial class ControllerWindow : Shell
     private Profile Profile => Effective;
     private Profile Effective => _config.ForGame(_skipExe == _currentExe ? null : _currentExe);
     public event Action<string>? StatusText;
-    public event Action<string,int?>? ProfileText;
+    public event Action<SdcStatus>? StatusChanged;
     public event Action<string>? ProfileNotice;
     public event Action<string>? SteamNotice;
 
@@ -66,7 +65,6 @@ internal sealed partial class ControllerWindow : Shell
             PollEnvironment();
             var window = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
             _host = new ControllerHost(PlanForWindow(), () => ExternalTransport.Open(_snapshot.Source, window));
-            _reports = IssueReports.Load();
             _host.Requested += command => Dispatcher.InvokeAsync(() => Handle(command));
             _ui.Tick += (_, _) => RenderLive(_host.Live);
             _save.Tick += (_, _) => SaveNow();
@@ -114,8 +112,10 @@ internal sealed partial class ControllerWindow : Shell
         // briefly reconnect SDC's controller in a Steam-owned game.
         if (Suite.Foreground() is { } active)
         {
-            _manager = string.Equals(active.Name, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
-            if (!_manager && !IsActive && active.Name != "SDC.exe" && !InputRouting.Overlay(active.Name)) Enter(active);
+            bool manager = string.Equals(active.Name, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
+            // Quick settings can hold the keyboard over a fullscreen game. The game keeps its controls.
+            _manager = manager && _host?.PanelOpen != true;
+            if (!manager && !IsActive && active.Name != "SDC.exe" && !InputRouting.Overlay(active.Name)) Enter(active);
         }
         _secure = Suite.SecureDesktop();
 
@@ -135,11 +135,7 @@ internal sealed partial class ControllerWindow : Shell
         _handoff = handoff;
         ApplyPlan();
         TellAboutSteam();
-        if (_host != null && _reports?.Consent.Enabled == true && !_config.Paused && now >= _nextReportCheck)
-        {
-            _nextReportCheck = now + 30000;
-            _ = _reports.Check(_host.Health, DateTimeOffset.UtcNow);
-        }
+        CountUsage(now);
         if (Page.Length != 0 && !DialogOpen && (Effective.Id != oldProfile || update && Page is "home" or "settings" or "test"))
             RefreshPage();
         if (!update && now - _lastPublish < 600) return;
@@ -184,9 +180,47 @@ internal sealed partial class ControllerWindow : Shell
         }
     }
 
-    private void PublishProfile() => ProfileText?.Invoke(_config.Paused ? "Paused" :
-        _applied?.Route.Steam() == true ? "Steam Input" : Effective.Name,
-        _config.Paused || _applied?.Route.Steam() == true ? null : Effective.Rumble);
+    private void PublishProfile()
+    {
+        bool steam = _applied?.Route.Steam() == true || Effective.Output == OutputKind.SteamInput;
+        StatusChanged?.Invoke(new()
+        {
+            Profile = Effective.Name, Paused = _config.Paused, Connected = _host?.Live.Connected == true,
+            Controller = steam ? "Steam Input" : _choice is { } choice ? choice.Keys == KeyLayout.None ? Labels.Describe(choice.Output) : "Keyboard & mouse"
+                : Labels.Describe(Effective.Output),
+            Output = Effective.Output, Automatic = _config.AutoController, SdcMouse = !_config.NativeDesktop || !_config.DesktopOnShell,
+            Game = GameTitle(), Reason = steam ? null : _choice?.Reason, Haptics = _config.Paused || steam ? null : Effective.Rumble
+        });
+    }
+
+    // Null outside games. Other programs are never named.
+    private string? GameTitle()
+    {
+        if (_app.SteamFolder.Length != 0) return _steam.Game(SteamApp, _app.SteamFolder)?.Name is { Length: > 0 } title ? title : _app.SteamFolder;
+        return InputRouting.SurfaceOf(_app, Linked(_app.Name)) != Surface.Desktop && (_app.GameLibrary || _app.KnownGame || Linked(_app.Name))
+            ? Path.GetFileNameWithoutExtension(_app.Name) : null;
+    }
+
+    private static readonly OutputKind[] Controllers = [OutputKind.Xbox360, OutputKind.XboxOne, OutputKind.DualShock4, OutputKind.DualSense,
+        OutputKind.PlayStation2, OutputKind.PlayStation3];
+    public void NextController(int step)
+    {
+        if (_config.Paused || !Profile.Virtual) return;
+        var usable = Controllers.Where(_drivers.CanOutput).ToArray();
+        if (usable.Length == 0) return;
+        SwitchOutput(usable[(Array.IndexOf(usable, Profile.Output) + step + usable.Length) % usable.Length]);
+        PublishProfile();
+    }
+    public void ToggleAutomatic() { _config.AutoController = !_config.AutoController; Changed(true); PublishProfile(); }
+    public void ToggleMouse()
+    {
+        bool original = _config.NativeDesktop && _config.DesktopOnShell;
+        _config.NativeDesktop = !original;
+        _config.DesktopOnShell = true;
+        Changed(true); PublishProfile();
+    }
+    public void Reconnect() { _drivers = DriverProbe.Detect(); ApplyPlan(); _host?.Reconnect(); }
+    public static void Screenshot() => new DesktopOutput().Send(new MappedFrame { Commands = Command.Screenshot });
 
     public void AdjustHaptics(int delta)
     {
@@ -199,7 +233,8 @@ internal sealed partial class ControllerWindow : Shell
 
     internal Plan PlanForWindow()
     {
-        var effective = _snapshot.ForGame(_skipExe == _currentExe ? null : _currentExe);
+        var selected = _snapshot.ForGame(_skipExe == _currentExe ? null : _currentExe);
+        var effective = selected;
         bool local = IsActive && IsVisible && WindowState != WindowState.Minimized;
         bool linked = Linked(_currentExe);
         var surface = InputRouting.SurfaceOf(_app, linked);
@@ -210,6 +245,7 @@ internal sealed partial class ControllerWindow : Shell
             SteamMenu = InputRouting.SteamInterface(_app.Name),
             SteamGame = _app.SteamLibrary || InputRouting.BlackOpsII(_app.Name),
             Desktop = desktop, Linked = linked, Local = local || _manager,
+            Testing = local && Page == "test" && !DialogOpen,
             Protected = _secure || _app.Elevated && surface == Surface.Desktop && !local && !_manager &&
                 (desktop || effective.Output == OutputKind.KeyboardMouse)
         };
@@ -217,11 +253,40 @@ internal sealed partial class ControllerWindow : Shell
         var focus = route == InputRoute.NativeDesktop ? FocusMode.OriginalDesktop
             : local ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
             : _manager || desktop && (effective.Virtual || effective.ViceKeys) ? FocusMode.Settings : FocusMode.Game;
-        bool localOnly = now.Local && InputRouting.Choose(_snapshot, effective, now with { Local = false }).Steam();
+        // Routing follows the profile the player selected. Only SDC's own output adapts to the game.
+        _choice = route is InputRoute.Sdc or InputRoute.NativeDesktop && !linked ? ChooseController(selected, surface) : null;
+        if (_choice is { } choice) effective = Automatic(selected, choice);
+        bool localOnly = now.Local && InputRouting.Choose(_snapshot, selected, now with { Local = false }).Steam();
         if (surface == Surface.Mixed && _snapshot.DesktopOnShell && focus == FocusMode.Game) effective = WithMouse(effective);
         return new Plan(effective, _snapshot.Source.External ? _snapshot.ExternalZero : _snapshot.Zero, _drivers,
             _snapshot.Paused, route.Steam(), focus, effective.PointerOverride ?? _snapshot.Pointer, route,
             now.SteamOpen && (now.SteamGame || now.SteamMenu), localOnly);
+    }
+
+    // Steam says which game is starting before its window exists, so the right controller is
+    // ready when the game looks for one. The choice stays while the game is in the background.
+    private AutoChoice? ChooseController(Profile selected, Surface surface)
+    {
+        GameInfo? game = null;
+        string? name = null;
+        bool files = false;
+        if (_app.SteamFolder.Length != 0) (game, name) = (_steam.Game(SteamApp, _app.SteamFolder), _app.Name);
+        else if (surface != Surface.Desktop) (name, files) = (_app.Name, _app.PlayStationFiles);
+        else if (SteamApp is not 0 and var app) game = _steam.Game(app);
+        else return null;
+        // Steam's list is still loading. Wait instead of guessing.
+        if (_app.SteamFolder.Length != 0 && game == null && _steam.Reading) return _choice;
+        return AutoController.Choose(_snapshot, selected, game, name, files, _drivers.CanOutput);
+    }
+    private uint SteamApp => _steam.Open ? _steam.App : 0;
+
+    private AutoChoice? _choice;
+    private (AppSettings? Settings, Profile? Selected, OutputKind Output, KeyLayout Keys, Profile? Result) _automatic;
+    private Profile Automatic(Profile selected, in AutoChoice choice)
+    {
+        if (_automatic.Settings != _snapshot || _automatic.Selected != selected || _automatic.Output != choice.Output || _automatic.Keys != choice.Keys)
+            _automatic = (_snapshot, selected, choice.Output, choice.Keys, AutoController.Build(_snapshot, selected, choice));
+        return _automatic.Result!;
     }
 
     // The same object must come back while nothing changes, or every check would release held buttons.
@@ -270,7 +335,7 @@ internal sealed partial class ControllerWindow : Shell
     {
         if (_stopped) return;
         _stopped = true;
-        _ui.Stop(); _environment.Stop(); _accountCheck?.Cancel(); _reports?.Dispose(); SaveNow(); _host?.Dispose();
+        _ui.Stop(); _environment.Stop(); FinishUsage(); SaveNow(); _host?.Dispose();
     }
 
     private void Select(Profile profile)
@@ -315,7 +380,7 @@ internal sealed partial class ControllerWindow : Shell
         Pick(label, Labels.Describe(current), _ => Choose(label, Enum.GetValues<T>().Select(v => (v, Labels.Describe(v))),
             current, v => { apply(v); Changed(true); }), width: width);
 
-    private void SwitchOutput(OutputKind output)
+    internal void SwitchOutput(OutputKind output)
     {
         if (output == Profile.Output) return;
         if (Profile.ViceCity is VicePreset.PS2 or VicePreset.PS3 or VicePreset.PcKeys &&

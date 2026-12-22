@@ -34,8 +34,25 @@ internal sealed class ControllerHost : IDisposable
     private volatile Snapshot _health = new(default);
     private int _clearHealth;
     public InputHealth Health => _health.Health;
+    private PressMeter _presses = new();
+    public volatile bool CountPresses;
+    public ControlUse PeekPresses() => _presses.Read();
+    public ControlUse TakePresses() => Interlocked.Exchange(ref _presses, new()).Read();
+    public bool PanelOpen => _panelOpen;
+    private volatile bool _panelOpen;
     public void ClearHealth() { Interlocked.Exchange(ref _clearHealth, 1); _health = new(default); _wake.Set(); }
-    private readonly Profile _navigation = Profile.Desktop();
+    // The desktop layout with the feedback of the selected profile, so the mouse feels the same everywhere.
+    private Profile _navigation = Profile.Desktop();
+    private Profile? _navigationFeel;
+    private Profile Navigation(Profile profile)
+    {
+        if (_navigationFeel == profile) return _navigation;
+        var next = Profile.Desktop();
+        next.Id = _navigation.Id;
+        (next.Haptics, next.Rumble, next.TapFeedback) = (profile.Haptics, profile.Rumble, profile.TapFeedback);
+        _navigationFeel = profile;
+        return _navigation = next;
+    }
     public event Action<Command>? Requested;
     public LiveState Live => _live;
 
@@ -50,8 +67,22 @@ internal sealed class ControllerHost : IDisposable
         _worker.Start();
     }
 
+    private static bool _noXboxOne;
+
     private static IVirtualPad CreatePad(OutputKind mode, DriverProbe drivers, CancellationToken cancellation)
     {
+        if (mode == OutputKind.XboxOne)
+        {
+            // Games read both Xbox controllers the same way, so the older one can always stand in.
+            if (!_noXboxOne)
+                try { return new XboxOnePad(cancellation: cancellation); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _noXboxOne = true;
+                    Suite.Log("Xbox One controller unavailable. Using Xbox 360 until SDC restarts. " + ex.Message);
+                }
+            mode = OutputKind.Xbox360;
+        }
         if (mode is OutputKind.PlayStation2 or OutputKind.PlayStation3) return new LegacyPad(mode, cancellation: cancellation);
         if (mode is OutputKind.Xbox360 or OutputKind.DualShock4 && drivers.ViGEm)
         {
@@ -196,7 +227,8 @@ internal sealed class ControllerHost : IDisposable
                     else if (steps > 12) seconds = .060f;
                 }
                 lastSequence = raw.Sequence;
-                bool inPanel = _overlay.IsOpen(now);
+                bool inPanel = _panelOpen = _overlay.IsOpen(now);
+                if (CountPresses) Volatile.Read(ref _presses).Sample(raw, now, seconds);
                 bool qam = raw.Has(DeckButton.QuickAccess);
                 bool toggle = qam && !heldQam;
                 heldQam = qam;
@@ -326,7 +358,7 @@ internal sealed class ControllerHost : IDisposable
                 }
                 else
                 {
-                    var current = plan.Focus == FocusMode.Settings ? _navigation : profile;
+                    var current = plan.Focus == FocusMode.Settings ? Navigation(profile) : profile;
                     mapped = mapper.Map(corrected, current, seconds, plan.Pointer);
                     filtered = true;
                     if (plan.Focus == FocusMode.Settings) repeat.Update(ref mapped, now);
@@ -339,7 +371,7 @@ internal sealed class ControllerHost : IDisposable
                     if (plan.Focus == FocusMode.Tester)
                     {
                         var nav = testerNavigation.Map(device.IsDeck ? corrected : corrected with
-                            { Buttons = corrected.Buttons & ~DeckButton.View }, _navigation, seconds, plan.Pointer);
+                            { Buttons = corrected.Buttons & ~DeckButton.View }, Navigation(profile), seconds, plan.Pointer);
                         output = !inPanel && raw.Has(device.IsDeck ? DeckButton.Steam : DeckButton.View) ? nav : default;
                     }
                     if (!_desktop(output)) issue = "Windows blocked keyboard or mouse output. Check the game’s privilege level.";
@@ -359,7 +391,9 @@ internal sealed class ControllerHost : IDisposable
                         feedback.PreferMotorTaps = writer.MotorFallback;
                         feedback.PreferPulseRumble = writer.PulseFallback;
                         var tactile = filtered ? corrected with { Buttons = mapper.FilteredButtons } : corrected;
-                        var command = feedback.Step(device.FeedbackDevice, profile, game, tactile, mapped, now,
+                        // Clicks and ticks follow the layout which is moving the mouse right now.
+                        var feel = plan.Focus == FocusMode.Settings ? Navigation(profile) : profile;
+                        var command = feedback.Step(device.FeedbackDevice, feel, game, tactile, mapped, now,
                             !blockUntilUp || inPanel);
                         bool refresh = device.IsDeck && now - lastWatchdog >= 600;
                         writer.Post(command, refresh);
@@ -396,6 +430,7 @@ internal sealed class ControllerHost : IDisposable
         finally
         {
             _health = new(_meter.Totals);
+            _panelOpen = false;
             CancelAttachment();
             _desktop(default);
             if (claimed) Restore(device, ref writer);

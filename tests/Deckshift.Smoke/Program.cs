@@ -8,18 +8,15 @@ internal static partial class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--fullscreen-game", var api, var width, var height]) { FullscreenGame(api, int.Parse(width), int.Parse(height)); return 0; }
+        if (args.Contains("--fullscreen")) { FullscreenOverlay(args); return 0; }
         Console.WriteLine("Driver enumeration: " + DriverProbe.Detect());
         if (args.Contains("--integration")) Integration();
-        if (args.Contains("--github-check"))
-        {
-            var login = new GitHubIssues().Account(CancellationToken.None).GetAwaiter().GetResult();
-            Require(ReportConsent.IsLogin(login), "GitHub CLI account check failed.");
-            Console.WriteLine("GitHub CLI account verified read-only. No issues created.");
-        }
         if (args.Contains("--download")) VerifyDownload().GetAwaiter().GetResult();
         if (args.Contains("--update-audit")) VerifyUpdates().GetAwaiter().GetResult();
         if (args.Contains("--legacy-devices")) LegacyDevices();
         if (args.Contains("--feedback-devices")) FeedbackDevices();
+        if (args.Contains("--xbox-one-device")) XboxOneDevice();
         if (args.Contains("--screens")) Screens();
         if (args.Contains("--drivers")) ValidateCatalog(args[Array.IndexOf(args,"--drivers") + 1]).GetAwaiter().GetResult();
         if (args.Contains("--native"))

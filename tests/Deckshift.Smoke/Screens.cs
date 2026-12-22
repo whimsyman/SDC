@@ -52,7 +52,8 @@ internal static partial class Program
         }
         controller.Steam.Open = controller.Steam.DeckHidden = false;
         controller.TuneButtons(); Capture(controller, "sdc-response"); controller.Dismiss();
-        controller.ReportSetup(); Capture(controller, "sdc-report-setup"); controller.Dismiss();
+        controller.ReportQuestion(); Capture(controller, "sdc-report-question"); controller.Dismiss();
+        controller.ProblemDialog(); Capture(controller, "sdc-problem"); controller.Dismiss();
         controller.ReportPreview(); Capture(controller, "sdc-report-preview"); controller.Dismiss();
         controller.ShowFeel(false); Capture(controller, "pointer-handheld");
         Button FindButton(string name) => Children<Button>(controller).First(x =>
@@ -135,11 +136,20 @@ internal static partial class Program
         Require(left.X + left.Width == -14 && left.Width == 558 && left.Y == 14, "Secondary display scaling");
         var small = DeckManager.FloatingWindow.Fit(0, 0, 1280, 800, 144, 3, 372, 638);
         Require(small.Y >= 14 && small.Y + small.Height == 786 && small.X + small.Width == 1266, "Handheld overlay fit");
-        Require(DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.Automatic, true) &&
-            !DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.Automatic, false) &&
-            !DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.StayInGame, true) &&
-            DeckManager.FloatingWindow.FocusRequired(DeckManager.OverlayMode.FocusPanel, false), "Fullscreen focus policy");
-        Prepare(manager.Panel,372,638);
+        // The panel takes the same part of the screen after a game changes the resolution.
+        foreach (uint desktopDpi in new uint[] { 96, 120, 144, 192 })
+            foreach (var (deskWidth, deskHeight) in new[] { (1280, 800), (1920, 1080), (2560, 1440), (3840, 2160) })
+            {
+                var desk = new DeckManager.FloatingWindow.Desk(deskHeight, desktopDpi);
+                var normal = DeckManager.FloatingWindow.Fit(0, 0, deskWidth, deskHeight, desktopDpi, 1, PanelWidth, PanelHeight, desk);
+                foreach (var (w, h) in new[] { (640, 480), (800, 600), (1024, 768), (1280, 720), (1280, 800), (1920, 1080), (3840, 2160) })
+                {
+                    var game = DeckManager.FloatingWindow.Fit(0, 0, w, h, 96, 1, PanelWidth, PanelHeight, desk);
+                    Require(Math.Abs((double)game.Height / h - (double)normal.Height / deskHeight) < .012, $"Panel size at {w}x{h} on {deskWidth}x{deskHeight}");
+                    Require(game.X >= 0 && game.Y >= 0 && game.X + game.Width <= w && game.Y + game.Height <= h, "Panel stays on the screen");
+                }
+            }
+        Prepare(manager.Panel, PanelWidth, PanelHeight);
         Capture(manager.Panel, "quick-settings");
         manager.Panel.Navigate(Signal.PanelDown);
         manager.Panel.Navigate(Signal.PanelBack);
@@ -158,11 +168,24 @@ internal static partial class Program
         Prepare(populated,850,496);
         Capture(populated,"manager-sample");
         populated.Navigate("drivers"); Capture(populated,"manager-oled-drivers");
-        Prepare(populated.Panel, 372,638);
-        Capture(populated.Panel,"overlay-sample");
+        Prepare(populated.Panel, PanelWidth, PanelHeight);
+        foreach (string tab in new[] { "quick", "controls", "system", "tools" })
+        {
+            Capture(populated.Panel, "panel-" + tab);
+            Require(Children<ScrollViewer>(populated.Panel).All(s => s.ScrollableHeight < 1), "Quick settings tab fits: " + tab);
+            foreach (var line in Children<Button>(populated.Panel))
+            {
+                var corner = line.TranslatePoint(new Point(line.ActualWidth, line.ActualHeight), (UIElement)populated.Panel.Content);
+                Require(corner.X <= PanelWidth && corner.Y <= PanelHeight, "Quick settings row is cut off: " + tab);
+            }
+            foreach (var side in new[] { Signal.PanelRight, Signal.PanelLeft }) populated.Panel.Navigate(side);
+            populated.Panel.Navigate(Signal.PanelNextTab);
+        }
         populated.Stop(); populated.StopUpdates(); populated.Finish();
         app.Shutdown();
     }
+
+    private const int PanelWidth = DeckManager.QuickPanel.BaseWidth, PanelHeight = DeckManager.QuickPanel.BaseHeight;
 
     private static IEnumerable<T> Children<T>(DependencyObject source) where T:DependencyObject
     {
