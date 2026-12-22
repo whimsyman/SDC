@@ -56,6 +56,8 @@ internal abstract class FloatingWindow : Window
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private nint _previous, _display;
     private uint _previousProcess;
+    // The game lost the keyboard to the panel, and may have minimized.
+    protected bool SteppedAside { get; private set; }
     private int _corner;
     private double _width, _height;
     private bool _follow;
@@ -87,8 +89,7 @@ internal abstract class FloatingWindow : Window
         return new(mode.Height, DeskDpi.GetValueOrDefault(display, dpi));
     }
 
-    // Windows reports this while a Direct3D game owns the whole screen.
-    internal static bool IsExclusive() => SHQueryUserNotificationState(out int state) >= 0 && state == 3;
+    internal static bool IsExclusive() => GameScreen.IsExclusive();
     protected FloatingWindow(bool passClicks)
     {
         _passClicks = passClicks;
@@ -125,9 +126,18 @@ internal abstract class FloatingWindow : Window
         _watch.Start();
     }
 
-    // Windows hides see-through windows, such as this panel, while a game owns the whole screen.
-    // It does make room for an ordinary solid window. The game keeps drawing behind the panel and
-    // takes the screen back when the panel closes. Nothing is loaded into the game.
+    // The game keeps the keyboard and stays in front.
+    protected async Task<GameScreen.Result> ShareScreen()
+    {
+        var result = await GameScreen.Share(GetForegroundWindow());
+        // The screen can have a new size now.
+        if (result == GameScreen.Result.Switched && IsVisible) Position(true);
+        return result;
+    }
+
+    // The last resort, for a game that ignores Alt + Enter. Windows hides see-through windows, such as
+    // this panel, while a game owns the whole screen, but it does make room for an ordinary solid window.
+    // The game loses the keyboard and may minimize. It is brought back when the panel closes.
     private HwndSource? _solid;
     protected async Task<bool> AppearOverGame()
     {
@@ -154,8 +164,10 @@ internal abstract class FloatingWindow : Window
         }
         ShowWindowAsync(_solid.Handle, 0);
         if (!IsVisible) return shown;
-        // The game let go of the keyboard too. Hold it here so typing reaches no other window.
-        if (shown && GetForegroundWindow() is var front && (front == 0 || front == hwnd)) GiveFocus(hwnd);
+        // The game let go of the keyboard too, and Windows may have handed it to any other window.
+        // Hold it here so typing reaches none of them.
+        SteppedAside = shown && GetForegroundWindow() != game;
+        if (SteppedAside) GiveFocus(hwnd);
         Position(true);
         return shown;
     }
@@ -168,7 +180,9 @@ internal abstract class FloatingWindow : Window
         _previous = 0;
         // Do not take focus back from an app the user switched to themselves. Ask before hiding,
         // because Windows only lets the program in front hand the focus on.
-        if (restore && previous != 0 && (front == hwnd || front == 0) && IsWindowVisible(previous))
+        bool aside = SteppedAside && IsIconic(previous);
+        SteppedAside = false;
+        if (restore && previous != 0 && (front == hwnd || front == 0 || aside) && IsWindowVisible(previous))
         {
             GetWindowThreadProcessId(previous, out uint process);
             if (process == _previousProcess)
@@ -223,7 +237,6 @@ internal abstract class FloatingWindow : Window
         return true;
     }
 
-    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out RectI bounds);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);

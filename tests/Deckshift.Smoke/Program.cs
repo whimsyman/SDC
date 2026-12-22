@@ -17,6 +17,8 @@ internal static partial class Program
         if (args.Contains("--legacy-devices")) LegacyDevices();
         if (args.Contains("--feedback-devices")) FeedbackDevices();
         if (args.Contains("--xbox-one-device")) XboxOneDevice();
+        if (args.Contains("--busy")) BusyProcessor();
+        if (args.Contains("--game-controllers")) GameControllers();
         if (args.Contains("--screens")) Screens();
         if (args.Contains("--drivers")) ValidateCatalog(args[Array.IndexOf(args,"--drivers") + 1]).GetAwaiter().GetResult();
         if (args.Contains("--native"))

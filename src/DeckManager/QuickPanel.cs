@@ -37,6 +37,7 @@ internal sealed class QuickPanel : FloatingWindow
     }
 
     public bool FanAcknowledged { get; set; }
+    internal string HintText => _hint.Text;
     private SdcStatus? Sdc => _model.Sdc;
 
     public QuickPanel(ManagerState model, MiniStats hud, Action<string> open) : base(false)
@@ -281,9 +282,17 @@ internal sealed class QuickPanel : FloatingWindow
         _opening = true;
         try
         {
-            bool shown = await AppearOverGame();
+            var room = await ShareScreen();
             if (!IsVisible) return;
-            if (shown) { _lease.Set(true); return; }
+            bool shown = room != GameScreen.Result.Refused || await AppearOverGame();
+            if (!IsVisible) return;
+            if (shown)
+            {
+                _lease.Set(true);
+                if (room == GameScreen.Result.Switched) Hint("This game is now borderless, so the menu can stay on top.");
+                else if (SteppedAside) Hint("This game had to step aside. Set it to borderless.");
+                return;
+            }
             _blocked = true;
             DismissPanel();
             Suite.Log("Quick settings. This game kept the whole screen to itself.");

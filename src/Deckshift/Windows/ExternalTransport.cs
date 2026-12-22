@@ -40,7 +40,7 @@ internal sealed class ExternalTransport : IDeckConnection
         if (device.VendorID == LegacyReport.Vendor ||
             device.VendorID == DeckProtocol.ValveId && device.ProductID == DeckProtocol.DeckId ||
             device.VendorID == 0x054c && device.ProductID is 0x05c4 or 0x09cc or 0x0ce6 ||
-            device.VendorID == 0x045e && device.ProductID == 0x028e) return false;
+            device.VendorID == 0x045e && device.ProductID == 0x028e || XboxOnePad.IsOwn(device)) return false;
         if (device.GetMaxInputReportLength() is < 3 or > 1024) return false;
         return device.GetReportDescriptor().DeviceItems.Any(IsGamepad);
     }

@@ -70,12 +70,17 @@ internal sealed class LegacyPad : IVirtualPad
             stream.ReadTimeout = Timeout.Infinite;
             var response = new byte[48 + 4096];
             var discard = new byte[4096];
-            while (!_stopped.IsCancellationRequested)
+            Responsive.InputThread();
+            try
             {
-                stream.ReadExactly(request);
-                int count = Respond(request, response, stream, discard);
-                stream.Write(response, 0, count);
+                while (!_stopped.IsCancellationRequested)
+                {
+                    stream.ReadExactly(request);
+                    int count = Respond(request, response, stream, discard);
+                    stream.Write(response, 0, count);
+                }
             }
+            finally { Responsive.InputThread(false); }
         }
         catch (Exception ex)
         {

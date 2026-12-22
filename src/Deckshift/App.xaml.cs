@@ -46,6 +46,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        Responsive.Process(aboveGames: true);
         _reports = Diagnostics.Start("SDC");
         LoadTheme(false);
         _controller = new ControllerWindow(ExitApp);

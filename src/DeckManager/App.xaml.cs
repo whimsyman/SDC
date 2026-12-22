@@ -39,6 +39,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        Responsive.Process(aboveGames: false);
         _reports = Diagnostics.Start("DeckManager");
         LoadTheme(true);
         _manager = new ManagerWindow(ExitApp);

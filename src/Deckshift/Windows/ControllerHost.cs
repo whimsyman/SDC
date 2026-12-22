@@ -69,14 +69,15 @@ internal sealed class ControllerHost : IDisposable
 
     private static bool _noXboxOne;
 
-    private static IVirtualPad CreatePad(OutputKind mode, DriverProbe drivers, CancellationToken cancellation)
+    internal static IVirtualPad CreatePad(OutputKind mode, DriverProbe drivers, CancellationToken cancellation)
     {
         if (mode == OutputKind.XboxOne)
         {
             // Games read both Xbox controllers the same way, so the older one can always stand in.
             if (!_noXboxOne)
                 try { return new XboxOnePad(cancellation: cancellation); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                // Switching profiles during setup also stops it. That says nothing about the controller.
+                catch (Exception ex) when (ex is not OperationCanceledException && !cancellation.IsCancellationRequested)
                 {
                     _noXboxOne = true;
                     Suite.Log("Xbox One controller unavailable. Using Xbox 360 until SDC restarts. " + ex.Message);
@@ -147,6 +148,7 @@ internal sealed class ControllerHost : IDisposable
 
     private void Work()
     {
+        Responsive.InputThread();
         string? prior = null;
         while (!_stop)
         {

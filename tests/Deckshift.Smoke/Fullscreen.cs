@@ -18,46 +18,73 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         Ui.LoadTheme(true);
         int idle = args.Contains("--now") ? 0 : 20;
-        bool ran = false;
-        foreach (var (api, layer, width, height) in new[]
+        if (args.FirstOrDefault(a => a.StartsWith("--unity=")) is { } unity)
         {
-            ("d3d11", "", 0, 0), ("d3d11", "", 1280, 720), ("d3d11", "", 800, 600),
-            ("d3d11", "DISABLEDXMAXIMIZEDWINDOWEDMODE", 0, 0), ("d3d9", "", 0, 0), ("d3d9", "", 1280, 720)
-        })
-        {
-            if (args.FirstOrDefault(a => a.StartsWith("--case=")) is { } only && only[7..] != $"{api}-{width}-{layer.Length > 0}") continue;
-            string name = $"{api} {(width == 0 ? "native" : width + "x" + height)}{(layer == "" ? "" : ", optimizations off")}";
-            var waited = Stopwatch.StartNew();
-            // Only the first case has to wait. After that the PC is known to be idle.
-            while (IdleSeconds() < idle && !ran)
+            var patience = Stopwatch.StartNew();
+            while (IdleSeconds() < 10 || ScreenTaken())
             {
-                if (waited.Elapsed.TotalMinutes > 8) { Console.WriteLine("SKIPPED " + name + ". The PC stayed in use."); return; }
+                if (patience.Elapsed.TotalMinutes > 5) { Console.WriteLine("SKIPPED Unity. The PC stayed in use."); return; }
                 Thread.Sleep(500);
             }
-            ran = true;
-            FullscreenCase(name, api, layer, width, height);
+            UnityCase(unity[8..], args.Contains("--back"), args.FirstOrDefault(a => a.StartsWith("--extra="))?[8..] ?? "");
+            return;
+        }
+        bool ran = false;
+        var waited = new Stopwatch();
+        foreach (var (api, layer, width, height) in new[]
+        {
+            ("d3d11", "", 0, 0), ("d3d11", "", 1280, 720), ("d3d11", "", 800, 600), ("d3d11-old", "", 0, 0), ("d3d11-old", "", 1280, 720),
+            ("d3d11", "DISABLEDXMAXIMIZEDWINDOWEDMODE", 0, 0), ("d3d11-window", "", 0, 0), ("d3d11-window", "", 1280, 720),
+            ("d3d9", "", 0, 0), ("d3d9", "", 1280, 720), ("d3d11-stubborn", "", 0, 0)
+        })
+        {
+            if (args.FirstOrDefault(a => a.StartsWith("--cases=")) is { } only && !only[8..].Split(',').Contains($"{api}-{width}-{(layer.Length > 0 ? "off" : "on")}")) continue;
+            string name = $"{api} {(width == 0 ? "native" : width + "x" + height)}{(layer == "" ? "" : ", optimizations off")}";
+            // After a finished case the PC is known to be idle. A case that someone interrupted
+            // is repeated, but only after a longer pause, so it doesn't get in the way.
+            while (true)
+            {
+                waited.Start();
+                while (!ran && (IdleSeconds() < idle || ScreenTaken()))
+                {
+                    if (waited.Elapsed.TotalMinutes > 8) { Console.WriteLine("SKIPPED " + name + ". The PC stayed in use."); return; }
+                    Thread.Sleep(500);
+                }
+                waited.Stop();
+                if (ran = FullscreenCase(name, api, layer, width, height)) break;
+                Console.WriteLine($"{name}: someone used the PC, so this case runs again later.");
+                idle = 60;
+            }
         }
     }
 
-    private static void FullscreenCase(string name, string api, string layer, int width, int height)
+    // Someone is watching a film, playing or presenting.
+    private static bool ScreenTaken() => SHQueryUserNotificationState(out int state) >= 0 && state is 2 or 3 or 4;
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+
+    // False when the test game closed itself because someone touched the PC.
+    private static bool FullscreenCase(string name, string api, string layer, int width, int height)
     {
         var start = new ProcessStartInfo(Environment.ProcessPath!, $"--fullscreen-game {api} {width} {height}")
         { RedirectStandardOutput = true, RedirectStandardInput = true, UseShellExecute = false };
         if (layer != "") start.Environment["__COMPAT_LAYER"] = layer;
         using var game = Process.Start(start)!;
+        Action close = () => { };
         try
         {
             string? ready = game.StandardOutput.ReadLine();
-            if (ready?.StartsWith("ready") != true) { Console.WriteLine($"{name}: game did not start. {ready}"); return; }
+            if (ready?.StartsWith("ready") != true) { Console.WriteLine($"{name}: game did not start. {ready}"); return true; }
             Wait(900);
             var state = new ManagerState(true);
             var hud = new MiniStats(state);
             var panel = new QuickPanel(state, hud, _ => { });
+            close = () => { panel.Close(); hud.Close(); state.Dispose(); };
             string before = Ask(game);
             bool exclusive = FloatingWindow.IsExclusive();
+            if (game.HasExited) return false;
             game.StandardInput.WriteLine("panel");
             panel.Toggle();
-            Wait(700);
+            Wait(2600);
             string during = Ask(game);
             var hwnd = new WindowInteropHelper(panel).Handle;
             Console.WriteLine("    order: " + Order(hwnd));
@@ -71,16 +98,61 @@ internal static partial class Program
             string closing = Front(game, hwnd);
             Wait(500);
             string after = Ask(game) + $", front {open} > {closing} > {Front(game, hwnd)}";
-            panel.Close(); hud.Close(); state.Dispose();
+            if (during.StartsWith("closed") || after.StartsWith("closed")) return false;
             Console.WriteLine($"{name}: Windows says exclusive {exclusive}. Panel visible {seen:P0}, {r.Right - r.Left}x{r.Bottom - r.Top} on {GetSystemMetrics(0)}x{screenHeight} " +
                 $"({(double)(r.Bottom - r.Top) / screenHeight:P0} of the height)\n    game before: {before}\n    with panel:  {during}\n    closed:      {after}");
         }
+        catch (IOException) when (game.WaitForExit(500)) { return false; }
         finally
         {
+            close();
             try { game.StandardInput.WriteLine("quit"); } catch (IOException) { }
             if (!game.WaitForExit(2500)) game.Kill();
         }
         Wait(700);
+        return true;
+    }
+
+    private static string ReadShared(string path) { using var f = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite); return new System.IO.StreamReader(f).ReadToEnd(); }
+
+    // A real Unity game made for this test. It writes down its own mode and focus.
+    private static void UnityCase(string exe, bool background, string extra)
+    {
+        string log = System.IO.Path.GetFullPath($"unity-{(background ? "back" : "stop")}.txt");
+        var start = new ProcessStartInfo(exe, extra) { UseShellExecute = false, RedirectStandardOutput = true };
+        start.Environment["SDC_WATCH"] = log;
+        start.Environment["SDC_BACK"] = background ? "1" : "0";
+        System.IO.File.Delete(log);
+        using var game = Process.Start(start)!;
+        try
+        {
+            for (int i = 0; i < 120 && !(FloatingWindow.IsExclusive() && Front(game, 0) == "game" && System.IO.File.Exists(log) && ReadShared(log).Contains("Exclusive")); i++) Wait(100);
+            game.OutputDataReceived += (_, _) => { };
+            game.BeginOutputReadLine();
+            Wait(1500);
+            Console.WriteLine($"Unity {extra}: exclusive {FloatingWindow.IsExclusive()}, front {Front(game, 0)}");
+            var state = new ManagerState(true);
+            var hud = new MiniStats(state);
+            var panel = new QuickPanel(state, hud, _ => { });
+            var hwnd = new WindowInteropHelper(panel).EnsureHandle();
+            for (int round = 1; round <= 2; round++)
+            {
+                var time = Stopwatch.StartNew();
+                panel.Toggle();
+                Wait(2600);
+                GetWindowRect(hwnd, out var r);
+                double seen = Seen(r);
+                CaptureOutput($"unity-{background}-{round}");
+                string open = Front(game, hwnd), said = panel.HintText;
+                panel.DismissPanel();
+                Wait(500);
+                Console.WriteLine($"  round {round}: panel {seen:P0}, front {open} > {Front(game, hwnd)}, minimized {IsIconic(GetForegroundWindow())}, exclusive {FloatingWindow.IsExclusive()}, says \"{said}\"");
+            }
+            panel.Close(); hud.Close(); state.Dispose();
+        }
+        finally { game.CloseMainWindow(); if (!game.WaitForExit(3000)) game.Kill(); }
+        Console.WriteLine("    " + System.IO.File.ReadAllText(log).Trim().Replace("\n", "\n    "));
+        Wait(600);
     }
 
     // Every visible window over a panel sized area, from the top down to the game.
@@ -177,7 +249,21 @@ internal static partial class Program
         uint input = LastInput();
         if (width == 0) (width, height) = (GetSystemMetrics(0), GetSystemMetrics(1));
         bool active = true;
-        nint Hook(nint h, int m, nint w, nint l, ref bool handled) { if (m == 0x1C) active = w != 0; return 0; }
+        int lost = 0, shrunk = 0, keys = 0;
+        Action? toggle = null;
+        // Like most real games: out of the way as soon as another window takes over.
+        nint Hook(nint h, int m, nint w, nint l, ref bool handled)
+        {
+            if (m == 0x1C)
+            {
+                active = w != 0;
+                if (!active) { lost++; ShowWindowAsync(h, 6); }
+            }
+            if (m == 5 && w == 1) shrunk++;
+            if (m == 0x104 && w == 13) keys++;
+            if (m == 0x104 && w == 13 && toggle != null) { toggle(); handled = true; }
+            return 0;
+        }
         using var source = new HwndSource(new HwndSourceParameters("SDC fullscreen test")
         { WindowStyle = unchecked((int)0x90000000), PositionX = 0, PositionY = 0, Width = GetSystemMetrics(0), Height = GetSystemMetrics(1) });
         source.AddHook(Hook);
@@ -189,12 +275,28 @@ internal static partial class Program
         Func<int> present;
         Func<string> mode;
         Action close;
-        if (api == "d3d11")
+        if (api.StartsWith("d3d11"))
         {
-            var desc = new SwapDesc { Width = width, Height = height, Num = 0, Den = 0, Format = 28, Samples = 1, Usage = 0x20, Buffers = 2, Window = hwnd, Windowed = 1, Effect = 4 };
+            var desc = new SwapDesc { Width = width, Height = height, Num = 0, Den = 0, Format = 28, Samples = 1, Usage = 0x20, Buffers = api == "d3d11-old" ? 1 : 2, Window = hwnd, Windowed = 1, Effect = api == "d3d11-old" ? 0 : 4 };
             Check(D3D11CreateDeviceAndSwapChain(0, 1, 0, 0, 0, 0, 7, ref desc, out nint swap, out nint device, out _, out nint context), "device");
             int full = Call<SetFull>(swap, 10)(swap, 1, 0);
             Check(Call<Resize>(swap, 13)(swap, 0, 0, 0, 0, 0), "buffers");
+            // Two kinds of game switch by themselves instead of leaving it to Windows: one goes to a small
+            // window with a title bar, like Unity does, and one ignores the keys.
+            if (api is "d3d11-window" or "d3d11-stubborn")
+            {
+                var factoryId = new Guid("7b7166ec-21c7-44ae-b21a-c9ae321ae369");
+                Check(Call<Parent>(swap, 6)(swap, ref factoryId, out nint factory), "factory");
+                Check(Call<Associate>(factory, 8)(factory, hwnd, 2), "keys");
+                Marshal.Release(factory);
+            }
+            if (api == "d3d11-window")
+                toggle = () =>
+                {
+                    Call<SetFull>(swap, 10)(swap, 0, 0);
+                    SetWindowLongW(hwnd, -16, 0x10CA0000);
+                    SetWindowPos(hwnd, 0, 200, 120, 1000, 600, 0x0074);
+                };
             nint view = 0;
             void View()
             {
@@ -254,8 +356,8 @@ internal static partial class Program
             frames++;
             if (!commands.TryDequeue(out var command)) continue;
             if (command == "quit") break;
-            if (command == "panel") { expected = life.ElapsedMilliseconds + 1500; input = LastInput(); continue; }
-            Console.WriteLine($"{mode()}, in front {GetForegroundWindow() == hwnd}, active {active}, minimized {IsIconic(hwnd)}, last frame {result:x}");
+            if (command == "panel") { expected = life.ElapsedMilliseconds + 3200; input = LastInput(); continue; }
+            Console.WriteLine($"{mode()}, in front {GetForegroundWindow() == hwnd}, active {active}, minimized {IsIconic(hwnd)}, lost focus {lost}x, shrunk {shrunk}x, Alt+Enter {keys}x, size {Size(hwnd)}, last frame {result:x}");
         }
         Console.Error.WriteLine($"closing after {life.ElapsedMilliseconds} ms, {frames} frames, last {result:x}, touched {LastInput() != input}");
         close();
@@ -272,6 +374,9 @@ internal static partial class Program
     { public int Width, Height, Num, Den, Format, Scanline, Scaling, Samples, Quality, Usage, Buffers; public nint Window; public int Windowed, Effect, Flags; }
     [StructLayout(LayoutKind.Sequential)] private struct Present9
     { public int Width, Height, Format, Count, Samples, Quality, Effect; public nint Window; public int Windowed, Depth, DepthFormat, Flags, Refresh, Interval; }
+    private static string Size(nint hwnd) { GetWindowRect(hwnd, out var r); return $"{r.Right - r.Left}x{r.Bottom - r.Top}"; }
+    private delegate int Parent(nint self, ref Guid id, out nint parent);
+    private delegate int Associate(nint self, nint hwnd, int flags);
     private delegate int SetFull(nint self, int on, nint output);
     private delegate int GetFull(nint self, out int on, out nint output);
     private delegate int Resize(nint self, int count, int w, int h, int format, int flags);
@@ -291,6 +396,8 @@ internal static partial class Program
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint which);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLongW(nint hwnd, int index, int value);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowBand(nint hwnd, out int band);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, [Out] char[] name, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int kind, out int value, int size);
@@ -299,6 +406,7 @@ internal static partial class Program
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Suite.Edges r);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint id);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint a, uint b, bool on);

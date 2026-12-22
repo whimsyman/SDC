@@ -1,20 +1,20 @@
 using System.Net;
 using System.Net.Sockets;
+using HidSharp;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Deckshift.Windows;
 
-/// <summary>One local Xbox One controller. Windows runs it with the Xbox driver it already has.</summary>
+/// <summary>One local Xbox One controller. Windows runs it with the XInput driver it already has.</summary>
 internal sealed class XboxOnePad : IVirtualPad
 {
     private const int ReadyTimeout = 9000;
     private static readonly ulong Serial = (ulong)Random.Shared.NextInt64(1, 1L << 47);
-    private readonly XboxOneProtocol _pad = new(Serial);
+    private readonly byte[] _report = new byte[XboxOneProtocol.ReportLength];
     private readonly GameMotors _motors = new();
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stopped = new();
     private readonly AutoResetEvent _changed = new(false);
-    private readonly ManualResetEventSlim _ready = new();
     private readonly Lock _sync = new();
     // Reads that Windows has open. Like real USB, they stay open until there is something to say.
     private readonly List<(byte[] Id, int Length)> _reads = [];
@@ -22,6 +22,8 @@ internal sealed class XboxOnePad : IVirtualPad
     private readonly UsbIpConnection? _connection;
     private volatile string? _failure;
     private volatile bool _disposed;
+    // A new read gets the current state once, so a game that has just started knows it.
+    private bool _dirty = true;
 
     public string Backend => "Xbox One · USB/IP";
     public int Motors => ReadFeedback(Environment.TickCount64).Levels.Packed;
@@ -31,25 +33,44 @@ internal sealed class XboxOnePad : IVirtualPad
 
     public XboxOnePad(bool attach = true, CancellationToken cancellation = default)
     {
+        XboxOneProtocol.Encode(default, _report);
         _listener.Start(1);
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _server = Task.Run(Serve);
         if (!attach) return;
         try
         {
+            int before = Shown();
             _connection = UsbIpConnection.Attach(Port, 1, cancellation);
-            if (!_ready.Wait(ReadyTimeout, cancellation))
-                throw new IOException("Windows didn’t switch on the Xbox One controller.");
+            // Being connected isn't enough. Only a controller that Windows lists can be used by games.
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            while (Shown() <= before)
+            {
+                if (_failure != null) throw new IOException(_failure);
+                if (time.ElapsedMilliseconds > ReadyTimeout) throw new IOException("Windows didn’t show the Xbox One controller to games.");
+                if (cancellation.WaitHandle.WaitOne(60)) throw new OperationCanceledException(cancellation);
+            }
         }
         catch { Dispose(); throw; }
     }
+
+    // A real Xbox One controller on Bluetooth has the same numbers, but a different path.
+    internal static bool IsOwn(HidDevice device) => device.VendorID == XboxOneProtocol.Vendor && device.ProductID == XboxOneProtocol.Product &&
+        device.DevicePath.Contains($"vid_{XboxOneProtocol.Vendor:x4}&pid_{XboxOneProtocol.Product:x4}", StringComparison.OrdinalIgnoreCase);
+    internal static int Shown() => DeviceList.Local.GetHidDevices(XboxOneProtocol.Vendor, XboxOneProtocol.Product).Count(IsOwn);
 
     public void Submit(in MappedFrame frame, float seconds)
     {
         if (_failure != null) throw new IOException(_failure);
         _connection?.Check();
-        var report = XboxReport.From(frame);
-        lock (_sync) _pad.Submit(report);
+        Span<byte> next = stackalloc byte[XboxOneProtocol.ReportLength];
+        XboxOneProtocol.Encode(XboxReport.From(frame), next);
+        lock (_sync)
+        {
+            if (next.SequenceEqual(_report)) return;
+            next.CopyTo(_report);
+            _dirty = true;
+        }
         _changed.Set();
     }
 
@@ -66,9 +87,11 @@ internal sealed class XboxOnePad : IVirtualPad
             LegacyPad.Import(stream, XboxOneProtocol.Vendor, XboxOneProtocol.Product, XboxOneProtocol.Release, XboxOneProtocol.Device.AsSpan(4, 3));
             stream.ReadTimeout = Timeout.Infinite;
             var sender = Task.Factory.StartNew(() => Send(stream), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Responsive.InputThread();
             try { Receive(stream); }
             finally
             {
+                Responsive.InputThread(false);
                 _stopped.Cancel();
                 _changed.Set();
                 await sender.ConfigureAwait(false);
@@ -86,17 +109,19 @@ internal sealed class XboxOnePad : IVirtualPad
 
     private void Send(NetworkStream stream)
     {
+        Responsive.InputThread();
         try
         {
             while (!_stopped.IsCancellationRequested)
             {
                 _changed.WaitOne(50);
                 lock (_sync)
-                    while (_reads.Count > 0 && _pad.Next(Environment.TickCount64) is { } packet)
+                    if (_reads.Count > 0 && _dirty)
                     {
+                        _dirty = false;
                         var (id, length) = _reads[0];
                         _reads.RemoveAt(0);
-                        Reply(stream, id, packet.AsSpan(0, Math.Min(length, packet.Length)));
+                        Reply(stream, id, _report.AsSpan(0, Math.Min(length, _report.Length)));
                     }
             }
         }
@@ -132,10 +157,8 @@ internal sealed class XboxOnePad : IVirtualPad
                 }
                 else if (endpoint == 1)
                 {
-                    _pad.Receive(data.AsSpan(0, length));
-                    if (length > 0 && data[0] == 0x09) _motors.Xbox(_pad.Motors.Left, _pad.Motors.Right, Environment.TickCount64);
+                    if (XboxOneProtocol.Vibration(data.AsSpan(0, length), out var motors)) _motors.Xbox(motors.Left, motors.Right, Environment.TickCount64);
                     Reply(stream, id, default, 0, length);
-                    if (_pad.Powered) _ready.Set();
                 }
                 else Reply(stream, id, default, -32);
             }

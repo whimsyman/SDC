@@ -20,7 +20,7 @@ internal static partial class Program
         var reply = new byte[320];
         stream.ReadExactly(reply);
         Require(ReadUInt16BigEndian(reply.AsSpan(308)) == XboxOneProtocol.Vendor && ReadUInt16BigEndian(reply.AsSpan(310)) == XboxOneProtocol.Product &&
-            reply.AsSpan(314, 3).SequenceEqual<byte>([0xff, 0x47, 0xd0]), "Xbox One USB identity.");
+            reply.AsSpan(314, 3).SequenceEqual<byte>([0xff, 0xff, 0xff]), "Xbox One USB identity.");
         int next = 1;
         int Send(int direction, int endpoint, int length, byte[]? setup = null, byte[]? data = null)
         {
@@ -48,47 +48,45 @@ internal static partial class Program
             return answer.Status == 0 ? answer.Data : null;
         }
         Require(Ask(0x80, 6, 0x0100, 0, 18)!.SequenceEqual(XboxOneProtocol.Device), "Device descriptor.");
-        Require(Ask(0x80, 6, 0x0200, 0, 9)!.Length == 9 && Ask(0x80, 6, 0x0200, 0, 255)!.Length == 32, "Configuration descriptor.");
+        Require(Ask(0x80, 6, 0x0200, 0, 9)!.Length == 9 && Ask(0x80, 6, 0x0200, 0, 255)!.Length == 49, "Configuration descriptor.");
         var system = Ask(0x80, 6, 0x03ee, 0, 18)!;
         Require(system.Length == 18 && system[2] == 'M' && system[16] == XboxOneProtocol.VendorCode, "Microsoft system descriptor.");
         var compatible = Ask(0xc0, XboxOneProtocol.VendorCode, 0, 4, 40)!;
-        Require(compatible.Length == 40 && System.Text.Encoding.ASCII.GetString(compatible, 18, 6) == "XGIP10", "Windows driver name.");
+        Require(compatible.Length == 40 && System.Text.Encoding.ASCII.GetString(compatible, 18, 6) == "XUSB10", "Windows driver name.");
         Require(Ask(0xc1, XboxOneProtocol.VendorCode, 0, 5, 255) == null && Ask(0x80, 6, 0x0600, 0, 10) == null, "Unknown requests must be refused.");
         Send(0, 0, 0, [0, 9, 1, 0, 0, 0, 0, 0]);
         Require(Receive(false).Status == 0, "Set configuration.");
 
-        // One read stays open, then gets the first message.
-        int read = Send(1, 1, 64);
-        var hello = Receive(true);
-        Require(hello.Id == read && hello.Data is [0x02, ..] && hello.Data.Length == 32, "First message.");
-        read = Send(1, 1, 64);
+        // The first read gets the current state. The next one stays open.
+        int read = Send(1, 1, 32);
+        var first = Receive(true);
+        Require(first.Id == read && first.Data is [0, 20, 0, 0, ..] && first.Data.Length == 20, "First report.");
+        read = Send(1, 1, 32);
         int stop = next++;
         var unlink = new byte[48];
         WriteInt32BigEndian(unlink, 2); WriteInt32BigEndian(unlink.AsSpan(4), stop); WriteInt32BigEndian(unlink.AsSpan(20), read);
         stream.Write(unlink);
         var cancelled = Receive(true);
         Require(cancelled is { Kind: 4, Status: -104 } && cancelled.Id == stop, "Cancelling an open read.");
-        Send(0, 1, 0, data: [0x05, 0x20, 0x01, 0x01, 0x00]);
-        Require(Receive(false).Status == 0, "Power on.");
-        // The first two reads are the starting input and status.
-        for (int i = 0; i < 2; i++) { Send(1, 1, 64); Receive(true); }
+        Send(0, 1, 0, data: [0x01, 0x03, 0x06]);
+        Require(Receive(false).Status == 0, "Player light.");
         var delays = new List<double>();
         for (int i = 0; i < 400; i++)
         {
-            Send(1, 1, 64);
+            Send(1, 1, 32);
             var button = i % 2 == 0 ? PadButtons.A : default;
             long start = Stopwatch.GetTimestamp();
             pad.Submit(new MappedFrame { Buttons = button }, .004f);
             var answer = Receive(true).Data;
             delays.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            Require(answer[0] == 0x20 && (answer[4] & 0x10) != 0 == (button != 0), "Button " + i);
+            Require(answer.Length == 20 && (answer[3] & 0x10) != 0 == (button != 0), "Button " + i);
         }
         delays.Sort();
-        Send(0, 1, 0, data: [0x09, 0, 2, 9, 0, 0x0f, 0, 0, 100, 40, 0xff, 0, 0xeb]);
+        Send(0, 1, 0, data: [0, 8, 0, 255, 102, 0, 0, 0]);
         Receive(false);
         Require(pad.ReadFeedback(Environment.TickCount64).Levels is { Left: 255, Right: 102 }, "Vibration.");
         Require(delays[delays.Count / 2] < 3, "Input is slow: " + delays[delays.Count / 2]);
-        Console.WriteLine($"Xbox One passed descriptors, first contact, cancelled reads, 400 button changes (median {delays[200]:0.00} ms) and vibration.");
+        Console.WriteLine($"Xbox One passed descriptors, cancelled reads, 400 button changes (median {delays[200]:0.00} ms) and vibration.");
     }
 
     // Attaches the real controller for a few seconds and reads it back like a game.
@@ -99,7 +97,7 @@ internal static partial class Program
         var time = Stopwatch.StartNew();
         using (var pad = new XboxOnePad())
         {
-            Console.WriteLine($"Windows switched the Xbox One controller on after {time.ElapsedMilliseconds} ms.");
+            Console.WriteLine($"Windows showed the Xbox One controller after {time.ElapsedMilliseconds} ms.");
             int slot = -1;
             SpinWait.SpinUntil(() => (slot = Enumerable.Range(0, 4).FirstOrDefault(i => !before[i] && Used((uint)i), -1)) >= 0, 8000);
             Require(slot >= 0, "Games can't see the Xbox One controller.");

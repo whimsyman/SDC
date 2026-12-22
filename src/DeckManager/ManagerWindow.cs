@@ -117,7 +117,7 @@ internal sealed partial class ManagerWindow : Shell
             mode.MarginOf(0, 14),
             Note(prefs.OverlayMode == OverlayMode.XboxGameBar
                 ? "Open Microsoft’s overlay with ••• or the keyboard shortcut. Use Open quick settings above for Deck Manager controls."
-                : "Opens over fullscreen games at any resolution and keeps the same size. Some games pause while it is open. Press B to go back to the game.", 14).MarginOf(0, 10), Divider(),
+                : "Opens over fullscreen games at any resolution and keeps the same size. A game that owns the whole screen becomes borderless the first time, so it keeps running behind the menu. Press B to go back to it.", 14).MarginOf(0, 10), Divider(),
             Setting("Follow the active display", "Move the panel and stats when the active monitor or resolution changes.",
                 Switch("Follow the active display", prefs.FollowDisplay, on => { prefs.FollowDisplay = on; _state.Changed(); }))));
         var key = Pick("Keyboard shortcut", OverlayHotkey.Choices[prefs.Shortcut], _ =>
@@ -139,7 +139,7 @@ internal sealed partial class ManagerWindow : Shell
             Divider(), Setting("Position", "Applies when you reopen the stats strip.",
             Pick("Overlay corner", corners[prefs.HudCorner], _ => Choose("Overlay corner", corners.Select((s,i) => (i,s)), prefs.HudCorner, index =>
             { prefs.HudCorner = index; _state.Changed(); RefreshPage(); }))))).MarginOf(0, 16),
-            Card(Setting("If an overlay stays hidden", "Choose borderless fullscreen in the game. A few games never share the screen. Xbox Game Bar is a separate Microsoft overlay.",
+            Card(Setting("If an overlay stays hidden", "Choose borderless in the game’s own video settings. Xbox Game Bar is a separate Microsoft overlay.",
                 Btn("Open Game Bar", () => Try(() => Suite.Open("ms-gamebar://launch/")), "out"), "info"), 17).MarginOf(0,16));
     }
 }

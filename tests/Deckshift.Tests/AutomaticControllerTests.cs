@@ -147,114 +147,61 @@ public class AutomaticControllerTests
 
 public class XboxOneTests
 {
-    private static byte[] Drain(XboxOneProtocol pad, ref long now) => pad.Next(now) ?? [];
-
-    // Plays the part of Windows from first contact to rumble.
-    [Fact]
-    public void AnswersWindowsFromFirstContactToVibration()
+    private static byte[] Report(in XboxReport state)
     {
-        var pad = new XboxOneProtocol(0x1234567890ab);
-        long now = 1000;
-        var hello = Drain(pad, ref now);
-        Assert.Equal([0x02, 0x20, 0x01, 28], hello[..4]);
-        Assert.Equal(32, hello.Length);
-        Assert.Equal((XboxOneProtocol.Vendor, XboxOneProtocol.Product),
-            (BinaryPrimitives.ReadUInt16LittleEndian(hello.AsSpan(12)), BinaryPrimitives.ReadUInt16LittleEndian(hello.AsSpan(14))));
-        Assert.Null(pad.Next(now + 100));
-        Assert.Equal(0x02, pad.Next(now + 500)![0]);
-
-        pad.Receive([0x04, 0x20, 0x07, 0x00]);
-        var data = new List<byte>();
-        for (int i = 0; ; i++)
-        {
-            Assert.InRange(i, 0, 5);
-            var part = pad.Next(now)!;
-            Assert.Equal((0x04, 0x07), (part[0], part[2]));
-            Assert.InRange(part.Length, 4, 64);
-            int size = part[3] & 0x7f;
-            Assert.Equal(6 + size, part.Length);
-            int offset = (part[3] & 0x80) == 0 ? part[4] & 0x7f | part[5] << 7 : part[5];
-            Assert.Equal(0xa0, part[1] & 0xa0);
-            Assert.Equal(i == 0, (part[1] & 0x40) != 0);
-            Assert.Equal(i == 0 ? 182 : data.Count, offset);
-            if (size == 0) break;
-            data.AddRange(part[6..]);
-            if ((part[1] & 0x10) == 0) continue;
-            Assert.Null(pad.Next(now));
-            pad.Receive([0x01, 0x20, 0x07, 0x09, 0, 0x04, 0x20, (byte)data.Count, 0, 0, 0, (byte)(182 - data.Count), 0]);
-        }
-        Assert.Equal(182, data.Count);
-        Assert.Equal(182, BinaryPrimitives.ReadUInt16LittleEndian([.. data[14..16]]));
-        Assert.Contains("Windows.Xbox.Input.Gamepad", Encoding.ASCII.GetString([.. data]));
-
-        // Nothing is sent before Windows switches the controller on.
-        pad.Submit(new XboxReport { Buttons = 0x1000 });
-        Assert.Null(pad.Next(now + 5000));
-        pad.Receive([0x05, 0x30, 0x02, 0x01, 0x00]);
-        Assert.True(pad.Powered);
-        Assert.Equal([0x01, 0x20, 0x02, 0x09, 0x00, 0x05, 0x20, 0x01, 0, 0, 0, 0, 0], pad.Next(now));
-
-        var input = pad.Next(now)!;
-        Assert.Equal((18, 0x20, 0x00, 14, 0x10), (input.Length, input[0], input[1], input[3], input[4]));
-        Assert.Equal([0x03, 0x20], pad.Next(now)![..2]);
-        Assert.Null(pad.Next(now + 100));
-
-        pad.Receive([0x09, 0x00, 0x03, 0x09, 0x00, 0x0f, 0x00, 0x00, 100, 50, 0xff, 0x00, 0xeb]);
-        Assert.Equal((255, 127), (pad.Motors.Left, pad.Motors.Right));
-        pad.Receive([0x09, 0x00, 0x04, 0x09, 0x00, 0x0f, 0x00, 0x00, 0, 0, 0xff, 0x00, 0xeb]);
-        Assert.False(pad.Motors.Active);
-        pad.Receive([0x05, 0x20, 0x05, 0x01, 0x04]);
-        Assert.False(pad.Powered);
-        Assert.Equal(0x02, pad.Next(now + 60000)![0]);
+        var report = new byte[XboxOneProtocol.ReportLength];
+        Array.Fill(report, (byte)0xaa);
+        XboxOneProtocol.Encode(state, report);
+        return report;
     }
 
     [Theory]
-    [InlineData(PadButtons.A, 4, 0x10)] [InlineData(PadButtons.B, 4, 0x20)] [InlineData(PadButtons.X, 4, 0x40)] [InlineData(PadButtons.Y, 4, 0x80)]
-    [InlineData(PadButtons.Up, 5, 0x01)] [InlineData(PadButtons.Down, 5, 0x02)] [InlineData(PadButtons.Left, 5, 0x04)] [InlineData(PadButtons.Right, 5, 0x08)]
-    public void ButtonsUseTheXboxOneOrder(PadButtons button, int at, int bit)
+    [InlineData(PadButtons.A, 3, 0x10)] [InlineData(PadButtons.B, 3, 0x20)] [InlineData(PadButtons.X, 3, 0x40)] [InlineData(PadButtons.Y, 3, 0x80)]
+    [InlineData(PadButtons.Up, 2, 0x01)] [InlineData(PadButtons.Down, 2, 0x02)] [InlineData(PadButtons.Left, 2, 0x04)] [InlineData(PadButtons.Right, 2, 0x08)]
+    [InlineData(PadButtons.L1, 3, 0x01)] [InlineData(PadButtons.R1, 3, 0x02)]
+    public void ButtonsUseTheXboxOrder(PadButtons button, int at, int bit)
     {
-        var pad = On();
-        pad.Submit(XboxReport.From(new MappedFrame { Buttons = button }));
-        var packet = pad.Next(1)!;
-        Assert.Equal((0x20, bit), (packet[0], packet[at]));
-        Assert.Equal(0, packet[at == 4 ? 5 : 4]);
+        var report = Report(XboxReport.From(new MappedFrame { Buttons = button }));
+        Assert.Equal((0, 20, bit), (report[0], report[1], report[at]));
+        Assert.All(report.Where((_, i) => i > 1 && i != at), value => Assert.Equal(0, value));
     }
 
     [Fact]
     public void SticksAndTriggersKeepTheirFullRange()
     {
-        var pad = On();
-        pad.Submit(new XboxReport { LT = 255, RT = 128, LX = short.MinValue, LY = short.MaxValue, RX = 1234, RY = -1234 });
-        var p = pad.Next(1)!;
-        Assert.Equal(1023, BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(6)));
-        Assert.Equal(513, BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8)));
-        Assert.Equal(short.MinValue, BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(10)));
-        Assert.Equal(short.MaxValue, BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(12)));
-        Assert.Equal(1234, BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(14)));
-        Assert.Equal(-1234, BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(16)));
-        pad.Submit(new XboxReport { Buttons = 1 << 10 });
-        Assert.Equal([0x07, 0x20], pad.Next(2)![..2]);
+        var p = Report(new XboxReport { LT = 255, RT = 128, LX = short.MinValue, LY = short.MaxValue, RX = 1234, RY = -1234 });
+        Assert.Equal((255, 128), (p[4], p[5]));
+        Assert.Equal([short.MinValue, short.MaxValue, 1234, -1234], Enumerable.Range(0, 4).Select(i => (int)BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(6 + 2 * i))));
     }
 
     [Fact]
-    public void BrokenPacketsAreIgnored()
+    public void OnlyVibrationMessagesMoveTheMotors()
     {
-        var pad = On();
-        var random = new Random(3);
-        for (int i = 0; i < 20000; i++)
-        {
-            var packet = new byte[random.Next(70)];
-            random.NextBytes(packet);
-            pad.Receive(packet);
-            for (int j = 0; j < 8 && pad.Next(i) is { } answer; j++) Assert.InRange(answer.Length, 4, 64);
-        }
+        Assert.True(XboxOneProtocol.Vibration([0, 8, 0, 200, 90, 0, 0, 0], out var motors));
+        Assert.Equal((200, 90), (motors.Left, motors.Right));
+        Assert.True(XboxOneProtocol.Vibration([0, 8, 0, 0, 0, 0, 0, 0], out motors));
+        Assert.False(motors.Active);
+        Assert.False(XboxOneProtocol.Vibration([1, 3, 6], out _));
+        Assert.False(XboxOneProtocol.Vibration([], out _));
+        Assert.False(XboxOneProtocol.Vibration([0, 8, 0], out _));
     }
 
-    private static XboxOneProtocol On()
+    [Fact]
+    public void DescribesItselfTheWayWindowsNeeds()
     {
-        var pad = new XboxOneProtocol(1);
-        pad.Receive([0x05, 0x20, 0x01, 0x01, 0x00]);
-        while (pad.Next(1) != null) { }
-        return pad;
+        var device = XboxOneProtocol.Device;
+        Assert.Equal((XboxOneProtocol.Vendor, XboxOneProtocol.Product, XboxOneProtocol.Release),
+            (BinaryPrimitives.ReadUInt16LittleEndian(device.AsSpan(8)), BinaryPrimitives.ReadUInt16LittleEndian(device.AsSpan(10)), BinaryPrimitives.ReadUInt16LittleEndian(device.AsSpan(12))));
+        // Windows' newer driver claims these. It only shows licensed hardware to games.
+        Assert.DoesNotContain(XboxOneProtocol.Product, new ushort[] { 0x02d1, 0x02d2, 0x02dd, 0x02e3, 0x02ea, 0x0b00, 0x0b06, 0x0b0a, 0x0b12 });
+        var all = XboxOneProtocol.Configuration;
+        Assert.Equal(all.Length, BinaryPrimitives.ReadUInt16LittleEndian(all.AsSpan(2)));
+        int at = 0, parts = 0;
+        for (; at < all.Length; at += all[at]) parts++;
+        Assert.Equal((all.Length, 5), (at, parts));
+        Assert.Equal(40, XboxOneProtocol.Compatible.Length);
+        Assert.Equal("XUSB10", Encoding.ASCII.GetString(XboxOneProtocol.Compatible, 18, 6));
+        Assert.Equal(XboxOneProtocol.Name, Encoding.Unicode.GetString(XboxOneProtocol.Descriptor(3, 2, 1).AsSpan(2)));
+        Assert.Equal(XboxOneProtocol.VendorCode, XboxOneProtocol.Descriptor(3, 0xee, 1)[16]);
     }
 }
