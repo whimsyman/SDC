@@ -26,6 +26,7 @@ internal static partial class Program
             !UsbIpConnection.Matches(listing.Replace("127.0.0.1", "192.0.2.1"), 1, 52101, "1-1"),
             "USB/IP cleanup must match the hub port, server address and bus ID.");
         DesktopEvents();
+        HeldKeyRepeat();
         QualitySessions();
         ReportingTests().GetAwaiter().GetResult();
         LegacyLoopback();
@@ -38,6 +39,7 @@ internal static partial class Program
             Require(ControllerWindow.DescribeOutput(frame,p)=="On-screen keyboard","Steam+X layer");
         }
         ControllerSession();
+        BackgroundChanges();
         PendingAttachment();
         ConnectingDesktop();
         FeedbackSession();
@@ -64,6 +66,7 @@ internal static partial class Program
         Require(new DriverProbe(false,true).CanOutput(OutputKind.DualShock4) && !new DriverProbe(false,true).CanOutput(OutputKind.DualSense),"ViGEm capability");
         Require(Enum.GetValues<OutputKind>().All(new DriverProbe(true,false).CanOutput),"USB/IP capability");
         Require(ControllerWindow.IsWindowsShell("Explorer.EXE") && ControllerWindow.IsWindowsShell("SearchHost.exe") &&
+            ControllerWindow.IsWindowsShell("SystemSettings.exe") && ControllerWindow.IsWindowsShell("ShellHost.exe") &&
             !ControllerWindow.IsWindowsShell("game.exe"),"Desktop focus rules");
         var signals=new List<Signal>();
         var panel = new PanelNavigator(s=> {signals.Add(s); return true;});
@@ -80,8 +83,10 @@ internal static partial class Program
         {
             var frame=new MappedFrame();
             frame.Keys.Add(0x26); frame.Keys.Add(0x0d);
+            frame.RepeatKeys=true;
             repeat.Update(ref frame,time);
             Require(frame.Keys.Has(0x0d),"Navigation can't repeat select");
+            Require(!frame.RepeatKeys,"Menu directions must repeat at one pace");
             return frame.Keys.Has(0x26);
         }
         Require(Arrow(100) && Arrow(619) && !Arrow(620) && Arrow(624) && !Arrow(760), "Repeat held direction");
@@ -133,6 +138,68 @@ internal static partial class Program
         Require(events.Count==4 && events[0].Payload.Keyboard.Key==91 && events[1].Payload.Keyboard.Key==44 &&
             events[3].Payload.Keyboard.Flags==3,"Screenshot shortcut");
         Console.WriteLine("Windows mouse, key, shortcut and release tests passed with a recording sink.");
+    }
+
+    private static void HeldKeyRepeat()
+    {
+        var events=new List<DesktopOutput.Input>();
+        long now=1000;
+        var desktop=new DesktopOutput((n,keys,_)=>{events.AddRange(keys.Take((int)n));return n;},()=>now,()=>(500,40));
+        var mapper=new Mapper();
+        var p=Profile.Desktop();
+        p.Buttons[DeckButton.L4]=ActionId.Backspace;
+        // Feed the real mapper at the Deck's 250 Hz report rate.
+        int Presses(int ms,Profile profile,DeckButton held,int key)
+        {
+            events.Clear();
+            for(long end=now+ms;now<end;now+=4)
+                Require(desktop.Send(mapper.Map(new DeckState {Buttons=held},profile,.004f)),"Send held key");
+            return events.Count(e=>e.Type==1 && e.Payload.Keyboard.Key==key && (e.Payload.Keyboard.Flags&2)==0);
+        }
+        Require(Presses(480,p,DeckButton.L4,8)==1,"No repeat before the Windows delay");
+        Require(Presses(1020,p,DeckButton.L4,8) is >=24 and <=27,"Backspace repeats at the Windows rate");
+        Require(Presses(400,p,0,8)==0 && events.Count==1,"Repeat stops with one release");
+        Require(Presses(480,p,DeckButton.L4,8)==1,"The next hold waits again");
+        Presses(40,p,0,8);
+        Require(Presses(1500,p,DeckButton.A,13)==1,"Holding Enter must press it once");
+        Presses(40,p,0,8);
+        Require(Presses(1500,p,DeckButton.R3,0)==0 && events.Count==1,"Holding a click must not repeat");
+        Presses(40,p,0,8);
+        Require(Presses(700,p,DeckButton.Down,0x28)>1 && Presses(1000,p,DeckButton.Down|DeckButton.L4,0x28)==0 &&
+            events.Count(e=>e.Payload.Keyboard.Key==8)>8,"The newest held key repeats");
+        Presses(40,p,0,8);
+        var game=Profile.Desktop(true);
+        Require(Presses(1500,game,DeckButton.Down,0x28)==1,"Game layouts hold keys without repeating");
+        var (delay,interval)=DesktopOutput.KeyboardTiming();
+        Require(delay is >=250 and <=1000 && interval is >=30 and <=400,"Windows keyboard timing");
+        Console.WriteLine("Held navigation keys repeat on Desktop only, using the Windows keyboard delay and rate.");
+    }
+
+    private static void BackgroundChanges()
+    {
+        var input=new SimulatedDeck();
+        var sent=new ConcurrentQueue<MappedFrame>();
+        var plan=new Plan(Profile.Desktop(),new(),new(true,false),false,false,FocusMode.Game);
+        using var worker=new ControllerHost(plan,()=>input,(kind,_)=>new SimulatedPad(kind),f=>{sent.Enqueue(f);return true;});
+        void Await(Func<bool> done,string name) => Require(SpinWait.SpinUntil(done,3000),name+" timed out. "+worker.Live);
+        Await(()=>worker.Live.Active,"Desktop session");
+        input.Set(r:1);
+        Await(()=>sent.LastOrDefault().Keys.Has(1),"Drag started");
+        // Steam starting or a driver appearing must not drop a drag or click twice.
+        foreach(var next in new[]{plan with {SteamContext=true},plan with {Drivers=new(true,true)}})
+        {
+            sent.Clear();
+            worker.Apply(next);
+            Await(()=>sent.Count>=12,"Background change");
+            Require(sent.All(f=>f.Keys.Has(1)),"A background change interrupted a held click");
+        }
+        // Changing what the controls do still releases everything first.
+        sent.Clear();
+        worker.Apply(plan with {Profile=Profile.Desktop()});
+        Await(()=>sent.Any(f=>f.Keys==default),"Release on profile change");
+        input.Set();
+        Await(()=>sent.LastOrDefault().Keys==default,"Drag released");
+        Console.WriteLine("Held clicks survive Steam and driver updates.");
     }
 
     private sealed class SimulatedDeck : IDeckConnection

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Deckshift.Windows;
@@ -6,8 +7,17 @@ internal sealed class DesktopOutput
 {
     internal delegate uint Dispatch(uint total, Input[] events, int size);
     private readonly Dispatch _dispatch;
-    public DesktopOutput(Dispatch? send = null) => _dispatch = send ?? SendInput;
+    private readonly Func<long> _clock;
+    private readonly Func<(int Delay, int Interval)> _typing;
+    public DesktopOutput(Dispatch? send = null, Func<long>? clock = null, Func<(int Delay, int Interval)>? typing = null)
+    {
+        _dispatch = send ?? SendInput;
+        _clock = clock ?? (() => (long)Stopwatch.GetElapsedTime(0).TotalMilliseconds);
+        _typing = typing ?? KeyboardTiming;
+    }
     private HeldKeys _sent;
+    private int _repeatKey, _repeatEvery;
+    private long _repeatAt;
     private readonly Input[] _inputs = new Input[208];
     private int _count;
 
@@ -71,9 +81,44 @@ internal sealed class DesktopOutput
         { Keyboard = new KeyboardInput { Key = (ushort)code, Scan = (ushort)MapVirtualKeyW((uint)code, 0), Flags = flags } } };
     }
 
+    [DllImport("user32.dll")] private static extern bool SystemParametersInfoW(uint action, uint size, out int value, uint update);
+
+    // The repeat delay and rate chosen in Windows keyboard settings.
+    internal static (int Delay, int Interval) KeyboardTiming()
+    {
+        if (!SystemParametersInfoW(0x16, 0, out int delay, 0)) delay = 1;
+        if (!SystemParametersInfoW(0x0A, 0, out int speed, 0)) speed = 31;
+        return (250 * (Math.Clamp(delay, 0, 3) + 1), (int)(1000 / (2.5 + Math.Clamp(speed, 0, 31) * 27.5 / 31)));
+    }
+
+    // Backspace, Page Up and Down, Home, End, arrows, Delete and volume. Repeating Enter,
+    // Space, media or shortcut keys from a held button would trigger actions many times.
+    internal static bool Repeats(int code) => code is 0x08 or >= 0x21 and <= 0x28 or 0x2E or 0xAE or 0xAF;
+
+    // Windows repeats a key held on a real keyboard, but not one held through SendInput.
+    private void Repeat(in MappedFrame frame)
+    {
+        int pressed = 0;
+        for (int i = 7; i < 192; i++) if (frame.Keys.Has(i) && !_sent.Has(i) && Repeats(i)) pressed = i;
+        if (!frame.RepeatKeys || pressed == 0 && !frame.Keys.Has(_repeatKey)) { _repeatKey = 0; return; }
+        if (pressed != 0)
+        {
+            var (delay, interval) = _typing();
+            _repeatKey = pressed;
+            _repeatEvery = interval;
+            _repeatAt = _clock() + delay;
+        }
+        else if (_repeatKey != 0 && _clock() is var now && now >= _repeatAt)
+        {
+            Key(_repeatKey, true);
+            _repeatAt = now + _repeatEvery;
+        }
+    }
+
     public bool Send(in MappedFrame frame)
     {
         _count = 0;
+        Repeat(frame);
         if (_sent != frame.Keys)
         {
             // Lift old keys before pressing replacements. Put modifiers down first.

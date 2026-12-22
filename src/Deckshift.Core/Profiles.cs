@@ -127,6 +127,7 @@ public sealed class Profile
     [JsonIgnore] public bool Touchpad => Output is OutputKind.DualShock4 or OutputKind.DualSense;
     [JsonIgnore] public bool PlayStation => Touchpad || ClassicPad;
     [JsonIgnore] public bool Virtual => Output == OutputKind.Xbox360 || PlayStation;
+    [JsonIgnore] public bool DesktopLayout => Output == OutputKind.KeyboardMouse && LeftStick.Mode == StickMode.Arrows;
     [JsonIgnore] public bool ViceKeys => ViceCity == VicePreset.PcKeys && Output == OutputKind.KeyboardMouse;
 
     public PadMode EffectivePad(bool left)
@@ -246,6 +247,7 @@ public sealed class AppSettings
     public bool Paused { get; set; }
     public bool NotifyChanges { get; set; }
     public Calibration Zero { get; set; } = new();
+    [JsonIgnore] public Calibration ActiveZero => Source.External ? ExternalZero : Zero;
     [JsonIgnore] public Profile Selected => Profiles.Find(p => p.Id == SelectedId) ?? Profiles[0];
 
     public void Validate()

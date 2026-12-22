@@ -148,7 +148,7 @@ internal sealed partial class ControllerWindow
         }
         var page = Stack(Columns(Stick(true), Stick(false)), Columns(Trigger(true), Trigger(false)).MarginOf(0, 16),
             Card(Setting("Center calibration", "Measure neutral stick positions and gyro drift together.", Btn("Calibrate", Calibrate, "target"))).MarginOf(0, 16));
-        _render = live => { var state = _config.Zero.Apply(live.Raw); foreach (var meter in meters) meter(state); };
+        _render = live => { var state = _config.ActiveZero.Apply(live.Raw); foreach (var meter in meters) meter(state); };
         return page;
     }
 
@@ -196,7 +196,7 @@ internal sealed partial class ControllerWindow
         _render = live =>
         {
             foreach (var meter in meters) meter(live.Raw);
-            angle.Text = $"{_config.Zero.Apply(live.Raw).Gyro.Length():F1} °/s";
+            angle.Text = $"{_config.ActiveZero.Apply(live.Raw).Gyro.Length():F1} °/s";
         };
         return result;
     }

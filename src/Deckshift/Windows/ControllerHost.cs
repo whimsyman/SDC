@@ -208,6 +208,10 @@ internal sealed class ControllerHost : IDisposable
                     plan.Focus != FocusMode.Game || inPanel ? OutputKind.KeyboardMouse : null;
                 bool wantsOutput = desired.HasValue;
                 bool controlsChanged = previous != plan;
+                // Steam starting or a driver appearing does not change what the buttons do.
+                // Releasing held input for it would turn one press into two.
+                bool remap = desired != connectedMode || previous == null ||
+                    previous with { Drivers = plan.Drivers, Route = plan.Route, SteamContext = plan.SteamContext } != plan;
                 if (controlsChanged || wasPanel != inPanel)
                 {
                     if (previous?.Profile.Id != profile.Id || desired != connectedMode)
@@ -224,7 +228,7 @@ internal sealed class ControllerHost : IDisposable
                     // A control change can rebuild a profile many times during one drag.
                     // Never release the primary button in the middle of a settings gesture.
                     bool continuingUi = previous?.Focus == FocusMode.Settings && plan.Focus == FocusMode.Settings;
-                    if (wasPanel != inPanel || (!continuingUi && !inPanel) || !wantsOutput)
+                    if (wasPanel != inPanel || (remap && !continuingUi && !inPanel) || !wantsOutput)
                     {
                         _desktop(default);
                         mapper = new Mapper(mapper.Driving && previous?.Profile.Id == profile.Id && profile.ViceKeys);

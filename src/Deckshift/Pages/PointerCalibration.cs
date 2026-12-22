@@ -44,7 +44,7 @@ internal sealed partial class ControllerWindow
                 if (down && now - first >= 450 && last != _state.Updated)
                 {
                     last = _state.Updated;
-                    sampler.Add(_config.Zero.Apply(_state.Raw));
+                    sampler.Add(_config.ActiveZero.Apply(_state.Raw));
                     text.Text = $"Keep still for two seconds.   {sampler.Count} samples";
                     bar.Value = sampler.Count * 100d / 68;
                 }

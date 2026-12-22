@@ -13,8 +13,10 @@ public sealed class Mapper
     private readonly DirectionFilter _directions = new();
     public DeckButton FilteredButtons { get; private set; }
     public bool RejoinedDpad => _directions.Rejoined;
-    private DeckButton _arrow;
-    private DeckButton _digitalStick;
+    // Each stick and pad keeps its own held directions. A shared value lets an idle
+    // control cancel the other one on every report.
+    private DeckButton _leftStickHeld, _rightStickHeld, _leftPadHeld, _rightPadHeld;
+    private bool _dpadSendsPad, _dpadSendsArrows;
     private Vector2 _motion, _gyroMouse;
     private float _tap;
     private bool _chord, _wasSteaming, _precise;
@@ -34,9 +36,13 @@ public sealed class Mapper
         {
             // Holding Steam temporarily turns the right side into a desktop mouse.
             const DeckButton layer = DeckButton.X | DeckButton.R1 | DeckButton.L2 | DeckButton.R2 |
-                DeckButton.RightPadTouch | DeckButton.RightPadClick | DeckButton.Right | DeckButton.Left | DeckButton.Down;
-            _chord |= (active & layer) != 0 || state.RightStick.LengthSquared() > .08f;
-            _consumed |= active & layer;
+                DeckButton.RightPadClick | DeckButton.Right | DeckButton.Left | DeckButton.Down;
+            const DeckButton resting = DeckButton.LeftPadTouch | DeckButton.LeftStickTouch | DeckButton.RightStickTouch;
+            // Any button pressed with Steam is a chord, including ones without a shortcut.
+            // A thumb already resting on a pad or stick is not, until it moves the pointer.
+            _chord |= (active & layer) != 0 || (active & ~_previous & ~(resting | DeckButton.Steam)) != 0 ||
+                state.RightStick.LengthSquared() > .08f;
+            _consumed |= active & (layer | DeckButton.RightPadTouch);
             if (Down(active, DeckButton.X)) _frame.Commands |= Command.Keyboard;
             if (Down(active, DeckButton.R1)) _frame.Commands |= Command.Screenshot;
             if ((active & (DeckButton.R2 | DeckButton.RightPadClick)) != 0) _frame.Keys.Add(1);
@@ -59,7 +65,13 @@ public sealed class Mapper
             }
         }
 
-        _consumed &= active;
+        // A trigger used in the Steam layer stays consumed below its press point too.
+        // Otherwise the rest of its travel reaches the game as a partial pull.
+        var pulled = active;
+        if (Tuning.Trigger(state.LeftTrigger, p.LeftTrigger) > .02f) pulled |= DeckButton.L2;
+        if (Tuning.Trigger(state.RightTrigger, p.RightTrigger) > .02f) pulled |= DeckButton.R2;
+        _consumed &= pulled;
+        if (!steam) _consumed &= ~(active & ~_previous & (DeckButton.L2 | DeckButton.R2));
         if (p.ViceKeys && !steam)
         {
             foreach (var button in p.Buttons.Keys)
@@ -70,6 +82,8 @@ public sealed class Mapper
                 }
         }
         _frame.Driving = p.ViceKeys && Driving;
+        _dpadSendsPad = DpadSends(active, p, ActionId.Up);
+        _dpadSendsArrows = DpadSends(active, p, ActionId.ArrowLeft);
         foreach (var button in p.Buttons.Keys)
         {
             var binding = p.Binding(button, _frame.Driving);
@@ -97,10 +111,12 @@ public sealed class Mapper
             if ((active & button & ~_consumed) != 0) Press(binding, Down(active, button));
         }
 
-        Stick(state.LeftStick, p.LeftStick, p.FourWayDpad);
-        if (!steam) Stick(state.RightStick, p.RightStick, p.FourWayDpad);
-        Pad(state.LeftPad, p, true, active);
-        if (!steam && !_wasSteaming) Pad(state.RightPad, p, false, active);
+        Stick(state.LeftStick, p.LeftStick, p.FourWayDpad, ref _leftStickHeld);
+        if (!steam) Stick(state.RightStick, p.RightStick, p.FourWayDpad, ref _rightStickHeld);
+        else _rightStickHeld = 0;
+        Pad(state.LeftPad, p, true, active, ref _leftPadHeld);
+        if (!steam && !_wasSteaming) Pad(state.RightPad, p, false, active, ref _rightPadHeld);
+        else _rightPadHeld = 0;
         if (!steam && Tuning.GyroOn(p.Motion.Gate, active)) Gyro(state.Gyro, p.Motion);
         else _motion = default;
 
@@ -114,6 +130,7 @@ public sealed class Mapper
         if (_frame.Has(PadButtons.Up | PadButtons.Down)) _frame.Buttons &= ~(PadButtons.Up | PadButtons.Down);
         if (_frame.Has(PadButtons.Left | PadButtons.Right)) _frame.Buttons &= ~(PadButtons.Left | PadButtons.Right);
         _pointer.Step(state, p, pointer ?? Defaults, active, _consumed, steam, seconds, _gyroMouse, _precise, ref _frame);
+        if (steam && (_frame.MouseX | _frame.MouseY) != 0) _chord = true;
 
         _previous = active;
         _wasSteaming = steam;
@@ -168,7 +185,22 @@ public sealed class Mapper
         }
     }
 
-    private void Stick(Vector2 raw, StickSettings settings, bool fourWay)
+    // A physical D-pad press takes over from a stick or pad only when it sends the same
+    // kind of direction. Rebound to another action, it must not interrupt movement.
+    private bool DpadSends(DeckButton active, Profile p, ActionId first)
+    {
+        var pressed = active & ~_consumed & DirectionFilter.Mask;
+        while (pressed != 0)
+        {
+            var key = DirectionFilter.First(pressed);
+            pressed &= ~key;
+            int offset = p.Binding(key, _frame.Driving) - first;
+            if (offset is >= 0 and < 4) return true;
+        }
+        return false;
+    }
+
+    private void Stick(Vector2 raw, StickSettings settings, bool fourWay, ref DeckButton held)
     {
         var direction = Tuning.Stick(raw, settings);
         switch (settings.Mode)
@@ -176,22 +208,22 @@ public sealed class Mapper
             case StickMode.LeftStick: _frame.LeftStick += direction; break;
             case StickMode.RightStick: _frame.RightStick += direction; break;
             case StickMode.DPad:
-                if ((FilteredButtons & DirectionFilter.Mask) != 0) { _digitalStick = 0; break; }
-                if (!fourWay) Directions(direction);
+                if (_dpadSendsPad) { held = 0; break; }
+                if (!fourWay) Directions(direction, ref held);
                 else
                 {
-                    _digitalStick = ArrowDirection(direction, _digitalStick);
-                    Cardinal(_digitalStick);
+                    held = ArrowDirection(direction, held);
+                    Cardinal(held);
                 }
                 break;
             case StickMode.Wasd:
                 if (_frame.Driving) direction.Y = 0;
-                Directions(direction, ActionId.KeyW, ActionId.KeyA, ActionId.KeyS, ActionId.KeyD);
+                Directions(direction, ref held, ActionId.KeyW, ActionId.KeyA, ActionId.KeyS, ActionId.KeyD);
                 break;
             case StickMode.Arrows:
-                if ((FilteredButtons & DirectionFilter.Mask) != 0) { _arrow = 0; break; }
-                _arrow = ArrowDirection(direction, _arrow);
-                if (_arrow != 0) Press(_arrow switch
+                if (_dpadSendsArrows) { held = 0; break; }
+                held = ArrowDirection(direction, held);
+                if (held != 0) Press(held switch
                 {
                     DeckButton.Left => ActionId.ArrowLeft, DeckButton.Right => ActionId.ArrowRight,
                     DeckButton.Up => ActionId.ArrowUp, _ => ActionId.ArrowDown
@@ -223,21 +255,26 @@ public sealed class Mapper
             : value.Y > 0 ? DeckButton.Up : DeckButton.Down;
     }
 
-    private void Directions(Vector2 value, ActionId up = ActionId.Up, ActionId left = ActionId.Left,
+    // Separate engage and release points. Without them, sensor noise at the edge of a
+    // diagonal taps the second key on every report.
+    private void Directions(Vector2 value, ref DeckButton held, ActionId up = ActionId.Up, ActionId left = ActionId.Left,
         ActionId down = ActionId.Down, ActionId right = ActionId.Right)
     {
-        if (value.LengthSquared() < .12f) return;
+        var last = held;
+        held = 0;
+        if (value.LengthSquared() < (last == 0 ? .12f : .085f)) return;
         var dir = Vector2.Normalize(value);
-        if (dir.Y > .4f) Press(up, false);
-        if (dir.Y < -.4f) Press(down, false);
-        if (dir.X > .4f) Press(right, false);
-        if (dir.X < -.4f) Press(left, false);
+        float Edge(DeckButton key) => (last & key) != 0 ? .34f : .4f;
+        if (dir.Y > Edge(DeckButton.Up)) { held |= DeckButton.Up; Press(up, false); }
+        if (dir.Y < -Edge(DeckButton.Down)) { held |= DeckButton.Down; Press(down, false); }
+        if (dir.X > Edge(DeckButton.Right)) { held |= DeckButton.Right; Press(right, false); }
+        if (dir.X < -Edge(DeckButton.Left)) { held |= DeckButton.Left; Press(left, false); }
     }
 
-    private void Pad(Vector2 position, Profile profile, bool left, DeckButton active)
+    private void Pad(Vector2 position, Profile profile, bool left, DeckButton active, ref DeckButton held)
     {
         var touch = left ? DeckButton.LeftPadTouch : DeckButton.RightPadTouch;
-        if ((touch & active & ~_consumed) == 0) return;
+        if ((touch & active & ~_consumed) == 0) { held = 0; return; }
         var settings = left ? profile.LeftPad : profile.RightPad;
         if (settings.InvertY) position.Y *= -1;
         float gain = settings.Sensitivity / 100f;
@@ -246,10 +283,12 @@ public sealed class Mapper
             case PadMode.LeftStick: _frame.LeftStick += position * gain; break;
             case PadMode.RightStick: _frame.RightStick += position * gain; break;
             case PadMode.DPad:
-                if ((active & DirectionFilter.Mask) == 0)
+                if (_dpadSendsPad) { held = 0; break; }
+                if (!profile.FourWayDpad) Directions(position * gain, ref held);
+                else
                 {
-                    if (profile.FourWayDpad) Cardinal(ArrowDirection(position * gain, 0));
-                    else Directions(position * gain);
+                    held = ArrowDirection(position * gain, held);
+                    Cardinal(held);
                 }
                 break;
             case PadMode.Touchpad:

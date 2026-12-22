@@ -157,7 +157,7 @@ internal sealed partial class ControllerWindow : Shell
     internal static bool IsWindowsShell(string? executable) => executable?.ToLowerInvariant() is
         "explorer.exe" or "shellexperiencehost.exe" or "startmenuexperiencehost.exe" or "searchhost.exe"
         or "searchapp.exe" or "systemsettings.exe" or "taskmgr.exe" or "control.exe" or "textinputhost.exe"
-        or "widgets.exe";
+        or "widgets.exe" or "shellhost.exe" or "applicationframehost.exe";
 
     private void PublishProfile() => ProfileText?.Invoke(_config.Paused ? "Paused" :
         _applied?.Route.Steam() == true ? "Steam Input" : Effective.Name,

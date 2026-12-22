@@ -58,6 +58,7 @@ public struct MappedFrame
     public DeckButton Tap;
     public bool Precision;
     public bool PixelPointer;
+    public bool RepeatKeys; // Desktop layout: held keys repeat like a real keyboard
     public bool RejectedJump;
     public Command Commands;
     public readonly bool Has(PadButtons mask) => (Buttons & mask) == mask;

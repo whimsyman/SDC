@@ -180,7 +180,8 @@ internal sealed class PointerMotion
         }
         int clicks = (frame.Keys.Has(1) ? 1 : 0) | (frame.Keys.Has(2) ? 2 : 0) | (frame.Keys.Has(4) ? 4 : 0) |
             ((active & DeckButton.LeftPadClick) != 0 ? 8 : 0) | ((active & DeckButton.RightPadClick) != 0 ? 16 : 0);
-        bool edge = clicks != _clicks;
+        int changes = clicks ^ _clicks;
+        bool edge = changes != 0;
         _clicks = clicks;
 
         var leftMode = p.EffectivePad(true);
@@ -188,15 +189,19 @@ internal sealed class PointerMotion
         bool left = (active & ~consumed & DeckButton.LeftPadTouch) != 0 && leftMode is PadMode.Mouse or PadMode.Scroll;
         bool right = (active & DeckButton.RightPadTouch) != 0 && (steam || (consumed & DeckButton.RightPadTouch) == 0) &&
             rightMode is PadMode.Mouse or PadMode.Scroll;
-        bool desktop = p.Output == OutputKind.KeyboardMouse && p.LeftStick.Mode == StickMode.Arrows && !steam;
+        bool desktop = p.DesktopLayout && !steam;
+        // Clicking a pad shifts the finger on it in every layout. Other buttons only need
+        // a steady pointer on the desktop. In a game they would freeze aim on every shot.
+        bool steady = edge && (desktop || steam);
+        bool leftClick = steady || (changes & 8) != 0, rightClick = steady || (changes & 16) != 0;
         bool blocked = changed || clicks != 0 || (active & (DeckButton.LeftPadTouch | DeckButton.RightPadTouch)) ==
             (DeckButton.LeftPadTouch | DeckButton.RightPadTouch);
         if (_tapRight.Step(options.TapToClick && desktop && rightMode == PadMode.Mouse,
             right, state.RightPad, blocked, dt, 1, ref frame.Keys)) frame.Tap = DeckButton.RightPadClick;
         if (_tapLeft.Step(options.TapToClick && desktop && leftMode == PadMode.Scroll,
             left, state.LeftPad, blocked, dt, 2, ref frame.Keys)) frame.Tap = DeckButton.LeftPadClick;
-        var leftDelta = _left.Step(state.LeftPad, left, edge && leftMode == PadMode.Mouse, dt, options);
-        var rightDelta = _right.Step(state.RightPad, right, edge && rightMode == PadMode.Mouse, dt, options);
+        var leftDelta = _left.Step(state.LeftPad, left, leftClick && leftMode == PadMode.Mouse, dt, options);
+        var rightDelta = _right.Step(state.RightPad, right, rightClick && rightMode == PadMode.Mouse, dt, options);
         frame.RejectedJump = _right.Rejected || _left.Rejected;
 
         if (p.LeftPad.InvertY) leftDelta.Y *= -1;
@@ -225,7 +230,9 @@ internal sealed class PointerMotion
         float t = Math.Clamp((speed - .5f) / 9f, 0, 1);
         float gain = 1 - acceleration * (1 - t * t * (3 - 2 * t));
         pointer *= 670 * options.PadSpeed / 100f * gain;
-        frame.PixelPointer = desktop && options.PixelPointer;
+        // The Steam layer uses the same cursor. Keep one feel while Steam is held on Desktop.
+        frame.PixelPointer = p.DesktopLayout && options.PixelPointer;
+        frame.RepeatKeys = desktop;
         frame.Precision = precision || options.TouchPrecision && state.Has(DeckButton.LeftStickTouch) &&
             (steam || desktop);
         // Momentum is opt-in, only for the desktop right pad. It cannot affect

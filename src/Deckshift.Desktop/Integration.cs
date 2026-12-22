@@ -89,8 +89,8 @@ public static class Suite
     public static string? Foreground(out bool inSteamLibrary)
     {
         inSteamLibrary = false;
-        uint thread = GetWindowThreadProcessId(GetForegroundWindow(), out uint id);
-        if (thread == 0 || id == 0) return null;
+        uint id = WindowProcess(GetForegroundWindow());
+        if (id == 0) return null;
         long time = Environment.TickCount64;
         if (_cachedId == id && time - _checkedAt < 4000)
         {
@@ -114,6 +114,17 @@ public static class Suite
         catch (Exception) { return null; }
     }
 
+    // Windows Settings, Store apps and Store games sit inside a frame which belongs to
+    // ApplicationFrameHost. The window inside the frame belongs to the actual app.
+    internal static uint WindowProcess(nint window)
+    {
+        if (window == 0 || GetWindowThreadProcessId(window, out uint id) == 0) return 0;
+        nint content = FindWindowExW(window, 0, "Windows.UI.Core.CoreWindow", null);
+        return content != 0 && GetWindowThreadProcessId(content, out uint app) != 0 && app != 0 ? app : id;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint FindWindowExW(nint parent, nint after, string? type, string? title);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint h, out uint processId);
     [DllImport("kernel32.dll")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(

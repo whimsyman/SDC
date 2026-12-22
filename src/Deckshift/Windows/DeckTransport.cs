@@ -82,6 +82,8 @@ internal sealed class NavigationRepeat
             if (key == 0) key = direction;
             else if (key != direction) frame.Keys.Remove(direction);
         }
+        // Directions already repeat here at a pace suited to menus.
+        if (key != 0) frame.RepeatKeys = false;
         if (key == 0 || key != _key)
         {
             _key = key; _next = now + 520;

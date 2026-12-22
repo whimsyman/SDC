@@ -174,6 +174,8 @@ The catalog covers Valve's APU / graphics, Wi-Fi, Bluetooth, microSD and two LCD
 
 Automatic desktop controls are on for the Windows shell, File Explorer, Start and Windows Settings. Select **Desktop** for continuous mouse and keyboard use in browsers and other apps. The two settings windows switch to navigation controls automatically when SDC owns the controller. The tester keeps the virtual pad neutral while focused. To use its buttons, hold Steam while moving the right pad and clicking R2. Touchscreen and external mouse input remain available.
 
+On the Desktop profile, held arrows, Page Up, Page Down, Home, End, Backspace, Delete and volume keys repeat at the delay and rate set in Windows keyboard settings. Game profiles hold keys without repeating.
+
 The **Steam Input** profile hands control back to Steam. **Prefer Steam** releases SDC output while Steam is running. Pause releases the physical controller and stops SDC's handling of •••. The keyboard shortcut works independently in Deck Manager. Another controller mapper or Steam can still receive physical input. Avoid simultaneous mappings.
 
 ### Profiles and game support
