@@ -21,6 +21,7 @@ internal static partial class Program
         Ui.LoadTheme(false);
         var controller = new ControllerWindow(() => { }, true);
         Prepare(controller);
+        WindowSwitching(controller);
         foreach (var page in new[] { "home", "mapping", "sticks", "pads", "feel", "test", "profiles", "settings", "health" })
         {
             controller.Navigate(page); Capture(controller, "sdc-" + page);
@@ -41,6 +42,15 @@ internal static partial class Program
         controller.Navigate("health"); Capture(controller, "health-handheld");
         controller.SignalDetails(); Capture(controller, "sdc-diagnostics"); controller.Dismiss();
         controller.BlackOpsDialog(); Capture(controller, "sdc-black-ops"); controller.Dismiss();
+        foreach (bool hidden in new[] { false, true })
+        {
+            string name = hidden ? "sdc-steam-hidden" : "sdc-steam-shared";
+            (controller.Steam.Open, controller.Steam.DeckHidden) = (true, hidden);
+            controller.SteamAccessDialog(); Capture(controller, name); controller.Dismiss();
+            controller.Navigate("health"); Capture(controller, name + "-health");
+            controller.SteamHelp(); Capture(controller, name + "-help"); controller.Dismiss();
+        }
+        controller.Steam.Open = controller.Steam.DeckHidden = false;
         controller.TuneButtons(); Capture(controller, "sdc-response"); controller.Dismiss();
         controller.ReportSetup(); Capture(controller, "sdc-report-setup"); controller.Dismiss();
         controller.ReportPreview(); Capture(controller, "sdc-report-preview"); controller.Dismiss();

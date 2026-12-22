@@ -27,6 +27,7 @@ internal static partial class Program
             "USB/IP cleanup must match the hub port, server address and bus ID.");
         DesktopEvents();
         HeldKeyRepeat();
+        SteamSettingsFile();
         QualitySessions();
         ReportingTests().GetAwaiter().GetResult();
         LegacyLoopback();
@@ -65,9 +66,9 @@ internal static partial class Program
         Require(defaults.Step==10 && defaults.Opacity==70 && defaults.Shortcut==3 && defaults.HudCorner==0 && defaults.PreferredModel==DeckModel.Lcd,"Validate manager settings");
         Require(new DriverProbe(false,true).CanOutput(OutputKind.DualShock4) && !new DriverProbe(false,true).CanOutput(OutputKind.DualSense),"ViGEm capability");
         Require(Enum.GetValues<OutputKind>().All(new DriverProbe(true,false).CanOutput),"USB/IP capability");
-        Require(ControllerWindow.IsWindowsShell("Explorer.EXE") && ControllerWindow.IsWindowsShell("SearchHost.exe") &&
-            ControllerWindow.IsWindowsShell("SystemSettings.exe") && ControllerWindow.IsWindowsShell("ShellHost.exe") &&
-            !ControllerWindow.IsWindowsShell("game.exe"),"Desktop focus rules");
+        Require(InputRouting.WindowsShell("Explorer.EXE") && InputRouting.WindowsShell("SearchHost.exe") &&
+            InputRouting.WindowsShell("SystemSettings.exe") && InputRouting.WindowsShell("ShellHost.exe") &&
+            !InputRouting.WindowsShell("game.exe"),"Desktop focus rules");
         var signals=new List<Signal>();
         var panel = new PanelNavigator(s=> {signals.Add(s); return true;});
         panel.Update(new DeckState { LeftStick=new(.7f,0) },100);

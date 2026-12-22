@@ -101,7 +101,7 @@ internal sealed partial class ControllerWindow
             Divider(15), Columns(Btn("Browse EXE files", () => Try(() => LinkFile(profile)), "folder", true),
                 Btn("Open apps", () => RunningGames(profile), "game"), 10),
             Note("Browse supports several files at once. Open apps lists running windows on this PC.").MarginOf(0, 9));
-        if (_currentExe is { } current && !IsWindowsShell(current) && !InputRouting.SteamInterface(current))
+        if (_currentExe is { } current && !InputRouting.WindowsShell(current) && !InputRouting.SteamInterface(current))
         {
             var recent = Btn("Link " + current, () => Try(() => Link(profile, current)), "plus", ghost:true);
             recent.MaxWidth = 420;
@@ -112,6 +112,7 @@ internal sealed partial class ControllerWindow
         body.Children.Add(Sides(field, Row(Glyph("keyboard", "On-screen keyboard", () => Try(() => Suite.Open("osk.exe"))),
             Btn("Link", Submit, "plus").MarginOf(7)).MarginOf(7)));
         body.Children.Add(Note(profile.Output == OutputKind.SteamInput ?
+            _steam.DeckHidden ? "Steam is set to ignore the Deck. Let Steam use it again under Settings → Steam and the Deck." :
             "Steam will manage this game. Enable Steam Input for it in Steam." :
             "Linked presets take priority over Automatic. If a Steam game responds twice, disable Steam Input for that game.").MarginOf(0, 14));
         body.Children.Add(Divider(13));
@@ -131,7 +132,7 @@ internal sealed partial class ControllerWindow
                 {
                     if (process.MainWindowHandle == 0) continue;
                     string name = process.ProcessName + ".exe";
-                    if (!InputRouting.SteamInterface(name) && !IsWindowsShell(name))
+                    if (!InputRouting.SteamInterface(name) && !InputRouting.WindowsShell(name))
                         names.Add(PresetLibrary.Executable(name));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception

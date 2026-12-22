@@ -32,7 +32,7 @@ This independent, unsigned preview was tested on a Windows PC with simulated Dec
 2. Open **Deck Manager → Deck drivers**. Review the detected hardware. Select **Install** for missing or older packages. Save work, connect AC power, approve each Windows or vendor prompt, and restart after setup. Use **Refresh** to check versions. Windows may keep an existing driver.
 3. Open **SDC → Settings → Driver setup → Install USB/IP** if the driver is missing. The verified installer is included for offline use. Review the Windows prompts, keep the default folder and restart if prompted. One driver handles all five outputs. No separate controller mapper is required. Desktop, PC keys and Steam Input work without this driver.
 4. Open **SDC → Overview**. Select **Standard** and **Xbox** for the first test. Check the physical controls in **Input tester**. Then open **Game Controllers** and select a device's properties to test the virtual output while that window has focus.
-5. Choose an output and give Windows a few seconds to detect it before starting a game. Reopen the game if it only discovers controllers at launch. In Steam, check **Settings → Controller**. If a game sees the Deck twice, choose the Steam Input profile for Steam's mapping or try disabling Steam Input for that game when using SDC.
+5. Choose an output and give Windows a few seconds to detect it before starting a game. Reopen the game if it only discovers controllers at launch. In Steam, check **Settings → Controller**. If a Steam game shows no controller or uses different binds, see [Steam and the Deck](#steam-and-the-deck).
 
 The portable ZIP contains both apps and their runtimes. Extract the whole folder before starting either app. Keep SDC.exe, DeckManager.exe, libVIIPER.dll and Drivers together. Turn on both sign-in switches in Deck Manager settings for the portable version. Disable them before deleting or moving the portable folder.
 
@@ -42,9 +42,16 @@ Choose **Profiles → New preset**. Name it, choose a starting layout and play s
 
 ![Creating a game preset in SDC](docs/screens/new-preset.png)
 
-**Input health → Automatic** hands the built-in Deck to Steam in its menus and recognized Steam games. It looks for games under Steam's common library folder and the Black Ops II executables while Steam is running. Explicit game links take priority. For other installs, link the executable manually.
+### Steam and the Deck
 
-- **For SDC Xbox** link an Xbox preset, then select **Properties → Controller → Disable Steam Input** for the game in Steam. Restart the game. SDC leaves Steam preferences untouched.
+Steam and SDC can both read the Deck's built-in controls. If both respond, presses double. If neither does, the game reports no controller. **Settings → Steam and the Deck → Use SDC everywhere** gives SDC sole use of them.
+
+- SDC closes Steam, adds the Deck (28de/1205) to Steam's own list of hidden controllers, keeps a backup of the file and opens Steam again. Close your game first. Steam then ignores the built-in controls and sees SDC's virtual controller in its menus and games. Choose **Let Steam use the Deck** to undo it. This is the only Steam setting SDC changes, and only after you confirm.
+- Turn off Steam Input for Xbox and PlayStation controllers under **Steam → Settings → Controller**. Otherwise Steam can remap SDC's virtual controller as well.
+- Without this setup, **Input health → Automatic** leaves Steam's menus and Steam games to Steam. SDC keeps the controls in linked games and in games where Steam Input is turned off. It looks for games under Steam's common library folder and the Black Ops II executables while Steam is running.
+- Some games have no controller support at all. Link the **WASD & mouse** profile to those.
+
+- **For SDC Xbox in one game** link an Xbox preset, then select **Properties → Controller → Disable Steam Input** for the game in Steam. Restart the game.
 - **For native Steam controls** enable Steam Input and link the Steam Input preset. [Steam can emulate an Xbox controller](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices?language=english), so a second mapper can produce duplicate actions.
 - **For Black Ops II** open **Profiles → Game guides → Black Ops II → Choose route**. Use **Use Xbox** or **Use Steam** to link campaign, multiplayer and Zombies together. Check Steam's setting for each mode.
 
@@ -60,7 +67,7 @@ For automatic reports, use **Input health → Automatic GitHub reports → Set u
 
 ## Mouse and haptics
 
-**Original Deck mouse** lets the Deck or Steam handle the Windows shell while a gamepad profile is selected. To use SDC's motion filtering everywhere, select the Desktop profile. R2 or a right pad click left-clicks. L2 or a left pad click right-clicks.
+**Original Deck mouse** lets the Deck or Steam handle the pointer outside games while a gamepad profile is selected. To use SDC's motion filtering everywhere, select the Desktop profile. R2 or a right pad click left-clicks. L2 or a left pad click right-clicks.
 
 In **SDC → Mouse & haptics → Pointer**, start with **Balanced**. Choose **Steady** for small Windows targets or **Fast** for quick swipes. The chart replays a sample through the same filter as the controller. Enable **Use separate pointer settings** to save a different speed, acceleration and gestures for one preset. Your game stick curves and deadzones stay separate.
 
@@ -172,11 +179,11 @@ The catalog covers Valve's APU / graphics, Wi-Fi, Bluetooth, microSD and two LCD
 | Steam + D-pad left, right or down | Escape, Enter or Tab |
 | ••• or Ctrl + Alt + D | Deck Manager quick settings |
 
-Automatic desktop controls are on for the Windows shell, File Explorer, Start and Windows Settings. Select **Desktop** for continuous mouse and keyboard use in browsers and other apps. The two settings windows switch to navigation controls automatically when SDC owns the controller. The tester keeps the virtual pad neutral while focused. To use its buttons, hold Steam while moving the right pad and clicking R2. Touchscreen and external mouse input remain available.
+Automatic desktop controls are on for the Windows desktop, Start, Settings, Steam, browsers, launchers and other windowed apps. Fullscreen apps and linked games use your gamepad profile. Known games in a window and fullscreen browsers keep the gamepad and add a mouse on the right trackpad. If a game in a window gets mouse controls, link it to a profile. Windows blocks simulated input in programs running as administrator and in permission prompts, so the Deck's own mouse takes over there. Select **Desktop** for mouse and keyboard use everywhere. The two settings windows switch to navigation controls automatically when SDC owns the controller. The tester keeps the virtual pad neutral while focused. To use its buttons, hold Steam while moving the right pad and clicking R2. Touchscreen and external mouse input remain available.
 
 On the Desktop profile, held arrows, Page Up, Page Down, Home, End, Backspace, Delete and volume keys repeat at the delay and rate set in Windows keyboard settings. Game profiles hold keys without repeating.
 
-The **Steam Input** profile hands control back to Steam. **Prefer Steam** releases SDC output while Steam is running. Pause releases the physical controller and stops SDC's handling of •••. The keyboard shortcut works independently in Deck Manager. Another controller mapper or Steam can still receive physical input. Avoid simultaneous mappings.
+The **Steam Input** profile hands control back to Steam. **Prefer Steam** releases SDC output while Steam is running. Both need Steam to be able to use the Deck. Pause releases the physical controller and stops SDC's handling of •••. The keyboard shortcut works independently in Deck Manager. Another controller mapper or Steam can still receive physical input. Avoid simultaneous mappings.
 
 ### Profiles and game support
 
@@ -245,6 +252,8 @@ On a separate development PC without a Deck connected, tests/Check-Tray.ps1 star
 - Measure jitter with a resting thumb, then check slow motion, quick swipes, precision, tap-to-click, drags and a clean stop when lifting off.
 - Check left, right and both haptic tests. Verify the last game reading, pause, mute, overlay adjustment and both output methods. Check that vibration stops on game exit.
 - Use the tester to press X and R3 separately and together. Check every grip, pad, trigger and stick. Calibrate, test rumble, sleep, wake and reconnect.
+- Choose **Use SDC everywhere** and check that Steam restarts, ignores the built-in controls and still sees the virtual controller in its menus and games. Undo it and check that Steam reads the Deck again.
+- Check the pointer in a browser, Steam, a launcher, Task Manager and a Windows permission prompt. Alt-tab out of a game and back while holding a button.
 - Verify each virtual mode in Game Controllers and Steam. Test one Steam game with native handoff and one non-Steam game with XInput. Check for duplicate input.
 - Try Vice City’s Joypad and PC keys presets on foot and in a vehicle. Verify R5 correction, camera, pause and game switching. Check a physical PS2 adapter and wired PS3 pad separately if available.
 - Test ••• and keyboard toggling in borderless fullscreen. Confirm that closing the overlay releases its navigation keys. Check optional sensors and fan acknowledgement only on supported hardware.

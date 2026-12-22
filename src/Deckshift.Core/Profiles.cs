@@ -140,6 +140,18 @@ public sealed class Profile
         return left ? PadMode.DPad : PadMode.RightStick;
     }
 
+    // For launchers and windowed games. Every gamepad binding stays as it is, except that an
+    // unused right pad moves the pointer and its default click selects.
+    public Profile WithTrackpadMouse()
+    {
+        if (!Virtual || RightPad.Mode != PadMode.Automatic || EffectivePad(false) != PadMode.Off) return this;
+        var copy = SettingsFile.Clone(this);
+        copy.RightPad.Mode = PadMode.Mouse;
+        if (Buttons.GetValueOrDefault(DeckButton.RightPadClick) == ActionId.PadClick)
+            copy.Buttons[DeckButton.RightPadClick] = ActionId.PrimaryClick;
+        return copy;
+    }
+
     public ActionId Binding(DeckButton button, bool driving = false)
     {
         if (driving && ViceKeys && Driving.TryGetValue(button, out var vehicle)) return vehicle;

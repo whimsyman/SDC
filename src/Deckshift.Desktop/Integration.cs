@@ -82,37 +82,87 @@ public static class Suite
         catch (Exception) { /* Logging must never block input cleanup. */ }
     }
 
-    private static uint _cachedId;
-    private static string? _cachedName;
-    private static bool _cachedLibrary;
+    private static ForegroundApp _app;
     private static long _checkedAt;
-    public static string? Foreground(out bool inSteamLibrary)
+    public static ForegroundApp? Foreground()
     {
-        inSteamLibrary = false;
-        uint id = WindowProcess(GetForegroundWindow());
+        nint window = GetForegroundWindow();
+        uint id = WindowProcess(window);
         if (id == 0) return null;
         long time = Environment.TickCount64;
-        if (_cachedId == id && time - _checkedAt < 4000)
+        if (_app.Id != id || time - _checkedAt >= 4000)
         {
-            inSteamLibrary = _cachedLibrary;
-            return _cachedName;
-        }
-        try
-        {
-            using var process = Process.GetProcessById((int)id);
-            _cachedName = process.ProcessName + ".exe";
-            // Retain only the classification. Never persist image paths or send them in reports.
-            using var handle = OpenProcess(0x1000, false, id); // PROCESS_QUERY_LIMITED_INFORMATION
-            var path = new char[1024];
-            int size = path.Length;
-            _cachedLibrary = inSteamLibrary = !handle.IsInvalid && QueryFullProcessImageNameW(handle, 0, path, ref size)
-                && InputRouting.SteamLibrary(path.AsSpan(0, size));
-            _cachedId = id;
+            try { _app = Describe(id); }
+            catch (Exception) { return null; }
             _checkedAt = time;
-            return _cachedName;
         }
-        catch (Exception) { return null; }
+        return _app with { Fullscreen = Fullscreen(window) };
     }
+
+    // Retain only the classification. Never persist image paths or send them in reports.
+    internal static ForegroundApp Describe(uint id)
+    {
+        using var process = Process.GetProcessById((int)id);
+        string name = process.ProcessName + ".exe";
+        using var handle = OpenProcess(0x1000, false, id); // PROCESS_QUERY_LIMITED_INFORMATION
+        var buffer = new char[1024];
+        int size = buffer.Length;
+        var path = !handle.IsInvalid && QueryFullProcessImageNameW(handle, 0, buffer, ref size) ? buffer.AsSpan(0, size) : default;
+        return new(name, id, InputRouting.SteamLibrary(path), InputRouting.GameLibrary(path),
+            _app.Id == id && _app.Name == name ? _app.KnownGame : WindowsKnowsGame(path, name),
+            Elevated: !Environment.IsPrivilegedProcess && Elevated(handle));
+    }
+
+    // Windows keeps a list of programs it treats as games. Game Bar adds to it.
+    private static bool WindowsKnowsGame(ReadOnlySpan<char> path, string name)
+    {
+        using var games = Registry.CurrentUser.OpenSubKey(@"System\GameConfigStore\Children");
+        if (games == null) return false;
+        foreach (string id in games.GetSubKeyNames())
+        {
+            using var game = games.OpenSubKey(id);
+            if (game?.GetValue("MatchedExeFullPath") is not string known) continue;
+            if (path.IsEmpty ? Path.GetFileName(known.AsSpan()).Equals(name, StringComparison.OrdinalIgnoreCase)
+                : path.Equals(known, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    // Windows discards simulated mouse and keyboard input aimed at a program running as
+    // administrator, without reporting an error. A program which refuses the question is one of those.
+    private static bool Elevated(Microsoft.Win32.SafeHandles.SafeProcessHandle process)
+    {
+        if (process.IsInvalid || !OpenProcessToken(process, 8, out var token)) return true;
+        using (token) return !GetTokenInformation(token, 20, out int elevated, 4, out _) || elevated != 0;
+    }
+
+    // Permission prompts and the sign-in screen run on a separate desktop which apps cannot reach.
+    public static bool SecureDesktop()
+    {
+        nint desktop = OpenInputDesktop(0, false, 1);
+        if (desktop == 0) return Marshal.GetLastPInvokeError() == 5;
+        CloseDesktop(desktop);
+        return false;
+    }
+
+    internal static bool Fullscreen(nint window)
+    {
+        var screen = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetClientRect(window, out var area) || !GetMonitorInfoW(MonitorFromWindow(window, 2), ref screen)) return false;
+        var corner = new Corner();
+        ClientToScreen(window, ref corner);
+        // A maximized window with a title bar can cover the screen when the taskbar hides itself.
+        bool maximized = IsZoomed(window) && (GetWindowLongW(window, -16) & 0xC00000) == 0xC00000;
+        return !maximized && Covers(new(corner.X, corner.Y, corner.X + area.Right, corner.Y + area.Bottom), screen.Monitor);
+    }
+
+    // Games which ignore display scaling can round to a pixel or two short of the edge.
+    internal static bool Covers(in Edges window, in Edges screen) => window.Left <= screen.Left + 2 && window.Top <= screen.Top + 2 &&
+        window.Right >= screen.Right - 2 && window.Bottom >= screen.Bottom - 2;
+
+    internal readonly record struct Edges(int Left, int Top, int Right, int Bottom);
+    [StructLayout(LayoutKind.Sequential)] private struct Corner { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Edges Monitor, Work; public int Flags; }
 
     // Windows Settings, Store apps and Store games sit inside a frame which belongs to
     // ApplicationFrameHost. The window inside the frame belongs to the actual app.
@@ -132,6 +182,18 @@ public static class Suite
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern bool QueryFullProcessImageNameW(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,
         int flags, [Out] char[] buffer, ref int size);
+    [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(
+        Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint access, out Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token);
+    [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(
+        Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token, int kind, out int value, int size, out int needed);
+    [DllImport("user32.dll", SetLastError = true)] private static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(nint desktop);
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint window, uint fallback);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Edges area);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Corner point);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(nint window);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern int GetWindowLongW(nint window, int index);
 }
 
 // Signals are scoped to the current Windows user and login session. There is no arbitrary command channel.

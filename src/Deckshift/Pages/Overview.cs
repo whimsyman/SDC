@@ -46,7 +46,7 @@ internal sealed partial class ControllerWindow
         string? last = null;
         _status = () =>
         {
-            var current = $"{_config.Paused}-{_state.Connected}-{_state.Active}-{_state.Connecting}-{_state.Error}-{_state.Backend}-{_drivers}-{_handoff}-{_steam}-{Effective.Id}";
+            var current = $"{_config.Paused}-{_state.Connected}-{_state.Active}-{_state.Connecting}-{_state.Error}-{_state.Backend}-{_drivers}-{_handoff}-{_steam.Open}-{_steam.DeckHidden}-{Effective.Id}";
             if (last == current) return;
             last = current;
             state.Content = _config.Paused ? Badge("Paused", "Low")
@@ -71,6 +71,8 @@ internal sealed partial class ControllerWindow
         bool primary = false;
         if (_config.Paused)
             (title, detail, icon, button, action) = ("Output paused", "SDC has released the controller. Resume to use your profiles.", "pause", "Resume", TogglePause);
+        else if ((_handoff || Effective.Output == OutputKind.SteamInput) && _steam.Open && _steam.DeckHidden)
+            (title, detail, icon, button, action) = ("Steam can’t use the Deck", "Steam is set to ignore the built-in controls. Let Steam use them again or choose a gamepad profile.", "warning", "Change", SteamAccessDialog);
         else if (_handoff || Effective.Output == OutputKind.SteamInput)
             (title, detail, icon, button, action) = ("Steam Input handoff", "SDC leaves the Deck controls to Steam. Choose a gamepad profile to emulate a controller.", "game", "Settings", () => Navigate("settings"));
         else if (_state.Error != null)
@@ -91,9 +93,14 @@ internal sealed partial class ControllerWindow
             (title, detail, icon, button, action) = (Labels.Describe(Effective.Output),
                 Effective.ViceKeys ? "Y switches between walking and driving. Use R5 to correct the layout after a cutscene."
                 : "Select Joypad in classic games. You can also use the Vice City PC keys profile.", "game", "Vice City", ViceCityDialog);
-        else if (_steam && Effective.Virtual)
-            (title, detail, icon, button, action) = ("Steam is running", _config.SteamGames && !_config.Source.External ?
-                "Steam takes over detected Steam games. Linked game profiles take priority." :
+        else if (SharedWithSteam && _config.SteamGames && Effective.Virtual)
+        {
+            (title, detail, icon, button, action) = ("Steam also reads the Deck", "Steam games can follow Steam’s layout instead of yours. Let SDC run the controls everywhere.", "game", "Use SDC everywhere", SteamAccessDialog);
+            primary = true;
+        }
+        else if (_steam.Open && Effective.Virtual)
+            (title, detail, icon, button, action) = (_steam.DeckHidden ? "SDC runs the Deck in Steam" : "Steam is running", _steam.DeckHidden ?
+                "Steam ignores the built-in controls and sees your virtual controller." :
                 "If a press registers twice, check which controller is active for this game.", "game", "Input health", () => Navigate("health"));
         else
             (title, detail, icon, button, action) = (Effective.Name + "  ·  " + Labels.Describe(Effective.Output), "Select a control on the Deck to change its binding. Test your setup before launching a game.", "pulse", "Test inputs", () => Navigate("test"));
@@ -181,15 +188,16 @@ internal sealed partial class ControllerWindow
         ), 566);
     }
 
-    private void SteamHelp()
+    internal void SteamHelp()
     {
         Sheet("Play with Steam", Stack(
             Head("One controller per game", 16),
-            Note("Automatic mode releases the built-in Deck controls in Steam menus and detected Steam games. SDC resumes for other games. An explicit game link takes priority.", 14).MarginOf(0, 6),
-            Divider(14), Head("Use SDC’s virtual controller", 16),
-            Note("Select an output before starting the game. Check Steam → Settings → Controller and Windows Game Controllers. PS2 and PS3 appear as generic SDC gamepads. For duplicate input, set the game’s Properties → Controller override to Disable Steam Input.", 14).MarginOf(0, 6),
+            Note("Steam and SDC can both read the Deck. Use SDC everywhere tells Steam to ignore it, so your layout stays the same in every game. Otherwise SDC steps aside in Steam’s menus and in games which use Steam Input.", 14).MarginOf(0, 6),
+            Row(Btn("Steam and the Deck", SteamAccessDialog, "game", true)).MarginOf(0, 8),
+            Divider(14), Head("A game shows no controller or different binds", 16),
+            Note("Select an output before starting the game. Then check Steam → Settings → Controller. Turn off Steam Input for Xbox and PlayStation controllers, or Steam can remap SDC’s virtual controller too. For one game, use Properties → Controller → Disable Steam Input. Games without any controller support need the WASD & mouse profile.", 14).MarginOf(0, 6),
             Divider(17), Head("Use Steam’s own layout", 16),
-            Note("Choose the Steam Input profile to let Steam manage the Deck itself. You can also turn on automatic handoff in Settings. The virtual controller disconnects while Steam owns the Deck.", 14).MarginOf(0, 6),
+            Note("Choose the Steam Input profile to let Steam manage the Deck itself. You can also choose Prefer Steam in Input health. The virtual controller disconnects while Steam owns the Deck.", 14).MarginOf(0, 6),
             Divider(17), Note("Some games only accept XInput. A PlayStation profile can also appear as an audio device. Keep the Deck speakers selected in Windows sound settings.", 14),
             Row(Btn("Windows controllers", () => Try(() => Suite.Open("joy.cpl")), "game"),
                 Btn("Open Steam", () => Try(() => Suite.Open("steam://open/settings/controller")), "out", ghost: true).MarginOf(8),

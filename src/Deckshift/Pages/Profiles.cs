@@ -138,7 +138,7 @@ internal sealed partial class ControllerWindow
             Setting("Launch SDC at sign-in", "Start quietly in the system tray for this account.", launch), Divider(),
             Setting("Close to tray", "Keep controller output running when the window closes.",
                 Switch("Close to tray", _config.CloseToTray, on => { _config.CloseToTray = on; Changed(); })), Divider(),
-            Setting("Automatic desktop controls", "Use the pointer and clicks on the Windows desktop, Start, Settings and File Explorer.",
+            Setting("Automatic desktop controls", "Use the pointer and clicks on the Windows desktop, in browsers, launchers and other windowed apps. Fullscreen apps and linked games use your gamepad profile.",
                 Switch("Automatic desktop controls", _config.DesktopOnShell, on => { _config.DesktopOnShell = on; Changed(); })), Divider(),
             Setting("Profile notifications", "Show a notification when SDC switches profiles.",
                 Switch("Profile notifications", _config.NotifyChanges, on => { _config.NotifyChanges = on; Changed(); })))),
@@ -146,7 +146,7 @@ internal sealed partial class ControllerWindow
             Card(Stack(Head("Compatibility"), Divider(14),
                 Setting("Game input & reporting", "Choose which app handles your games, check for duplicates and manage public reports.",
                     Btn("Input health", () => Navigate("health"), "target")),
-                Divider(), Setting("Steam game detection", "Resolve duplicate input and check Windows recognition.", Btn("Steam help", SteamHelp, "info")),
+                Divider(), Setting("Steam and the Deck", "Keep your SDC layout in Steam games, or let Steam use the built-in controls.", Btn("Choose", SteamAccessDialog, "game")),
                 Divider(), Setting("Virtual gamepad drivers", "Check USB/IP and ViGEmBus availability.", Btn("Driver setup", DriverDialog, "driver")),
                 Divider(), Setting("Reopen the controller", "Release outputs, reconnect the Deck and scan drivers.", Btn("Reconnect", () =>
                 { _drivers = DriverProbe.Detect(); ApplyPlan(); _host?.Reconnect(); Toast("Reconnecting…"); }, "refresh"))

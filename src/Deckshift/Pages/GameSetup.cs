@@ -62,7 +62,8 @@ internal sealed partial class ControllerWindow
                 _config.SteamGames = _config.SteamMenus = true;
             }
             Changed(true);
-            Toast(steam ? "Game linked. Enable Steam Input for Black Ops II." :
+            Toast(steam && _steam.DeckHidden ? "Game linked. Let Steam use the Deck again under Settings." :
+                steam ? "Game linked. Enable Steam Input for Black Ops II." :
                 "Xbox linked. Disable Steam Input for Black Ops II to avoid duplicates.");
         });
     }

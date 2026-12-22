@@ -61,6 +61,7 @@ public partial class App : Application
         _summary = new ProfileStatus();
         _controller.ProfileText += _summary.Publish;
         _controller.ProfileNotice += name => _tray.Notify("SDC · Profile", name);
+        _controller.SteamNotice += message => _tray.Notify("SDC · Steam", message);
         _instance.Listen([Signal.ShowController, Signal.NextProfile, Signal.PreviousProfile, Signal.TogglePause, Signal.ControllerSetup,
             Signal.QuitController, Signal.EditOverlay, Signal.OpenHaptics, Signal.HapticsDown, Signal.HapticsUp,
             Signal.OpenHealth, Signal.OpenProfiles], Handle);

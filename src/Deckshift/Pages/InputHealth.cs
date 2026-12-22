@@ -44,14 +44,19 @@ internal sealed partial class ControllerWindow
             Sides(counters, SmallLink("Details", SignalDetails)).MarginOf(0, 6)), 18);
         var choices = Segments(new[] { (Ownership.Automatic, "Automatic"), (Ownership.Sdc, "Prefer SDC"), (Ownership.Steam, "Prefer Steam") },
             OwnerChoice, SetOwner, 37);
+        bool hidden = _steam.DeckHidden;
         var owner = Card(Stack(Section("Controller ownership", "game", SmallLink("Steam help", SteamHelp)),
             choices.MarginOf(0, 13),
             Note(OwnerChoice switch
             {
+                Ownership.Steam when hidden => "Steam is set to ignore the Deck, so its layouts can’t work. Let Steam use the Deck or choose Automatic.",
                 Ownership.Steam => "SDC releases the controller whenever Steam runs, including outside games. Steam handles mapping and vibration.",
                 Ownership.Sdc => "SDC keeps the selected layout. Disable Steam Input in the game’s Steam properties if both apps are sending input.",
-                _ => "Steam handles its menus and detected Steam games on the built-in Deck. SDC handles other games. Explicit game links take priority."
+                _ when hidden => "SDC runs the Deck everywhere. Steam ignores the built-in controls and sees your virtual controller.",
+                _ => "Steam handles its menus and Steam games with Steam Input on. SDC handles everything else, including games where Steam Input is off. Game links take priority."
             }, 14).MarginOf(0, 10), Divider(),
+            Setting("Steam and the Deck", hidden ? "Steam ignores the built-in controls." : "Keep your SDC layout in every Steam game.",
+                Btn(hidden ? "Change" : "Use SDC everywhere", SteamAccessDialog, primary: !hidden && _steam.Open)), Divider(),
             Setting("Per-game setup", "Use a specific preset for any game.", Btn("Link game", () => LinkGameDialog(Profile), "game"))), 18);
         var controls = Card(Stack(Section("Button response", "buttons", ProfilePicker(153)),
             Note("A press registers immediately. Short release gaps are filtered to stop a single press from firing twice.").MarginOf(0, 10),
@@ -100,7 +105,7 @@ internal sealed partial class ControllerWindow
         if (h.LastRoute == null)
             return "Play briefly, then come back to compare presses. These counts cover SDC’s output, not what a game receives.";
         if (h.SteamContext)
-            return "SDC sent gamepad input in a Steam window. If a single press moves twice, try Automatic or disable Steam Input for that game.";
+            return "SDC sent gamepad input in a Steam window. If a single press moves twice, open Steam help and turn off Steam Input for Xbox controllers.";
         if (h.SentFace > h.RawFace || h.SentDpad > h.RawDpad)
             return "Extra output can come from a mapped grip, stick or pad. Check the active profile and its trackpad behavior.";
         if (h.MergedButtons + h.MergedDpad > 0)

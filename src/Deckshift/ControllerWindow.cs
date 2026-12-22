@@ -21,8 +21,11 @@ internal sealed partial class ControllerWindow : Shell
     private LiveState _state = new();
     private string? _currentExe;
     private string? _skipExe;
-    private bool _steam, _manager, _shell, _handoff, _dirty, _stopped;
-    private bool _steamMenu, _steamGame;
+    private readonly SteamClient _steam = new();
+    internal SteamClient Steam => _steam;
+    private ForegroundApp _app = new("");
+    private string? _leaving;
+    private bool _manager, _secure, _handoff, _dirty, _stopped;
     private long _lastPublish;
     private long _nextHardwareCheck;
     private Action<LiveState>? _render;
@@ -33,6 +36,7 @@ internal sealed partial class ControllerWindow : Shell
     public event Action<string>? StatusText;
     public event Action<string,int?>? ProfileText;
     public event Action<string>? ProfileNotice;
+    public event Action<string>? SteamNotice;
 
     public ControllerWindow(Action exit, bool preview = false) : this(exit, preview, preview ? new AppSettings()
         : SettingsFile.Load<AppSettings>(SettingsPath, s => s.Validate(), Suite.Log)) { }
@@ -106,37 +110,31 @@ internal sealed partial class ControllerWindow : Shell
     {
         long now = Environment.TickCount64;
         var oldProfile = Effective.Id;
-        var active = Suite.Foreground(out bool inSteamLibrary);
         // A null foreground during an exclusive fullscreen transition must not
         // briefly reconnect SDC's controller in a Steam-owned game.
-        if (active != null)
+        if (Suite.Foreground() is { } active)
         {
-            _manager = string.Equals(active, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
-            _shell = IsWindowsShell(active);
+            _manager = string.Equals(active.Name, Suite.Manager + ".exe", StringComparison.OrdinalIgnoreCase);
+            if (!_manager && !IsActive && active.Name != "SDC.exe" && !InputRouting.Overlay(active.Name)) Enter(active);
         }
-        if (active != null && !_manager && !IsActive && active != "SDC.exe" && active != "osk.exe")
-        {
-            _steamMenu = InputRouting.SteamInterface(active);
-            _steamGame = inSteamLibrary || InputRouting.BlackOpsII(active);
-            if (active != _currentExe) _skipExe = null;
-            _currentExe = active;
-        }
+        _secure = Suite.SecureDesktop();
 
         bool update = false;
-        if (now > _nextHardwareCheck)
+        if (now > _nextHardwareCheck || _steam.GameChanged)
         {
-            var steam = Process.GetProcessesByName("steam");
-            _steam = steam.Length > 0;
-            foreach (var p in steam) p.Dispose();
+            var (open, hidden) = (_steam.Open, _steam.DeckHidden);
+            _steam.Refresh();
+            update = open != _steam.Open || hidden != _steam.DeckHidden;
             var drivers = DriverProbe.Detect();
-            update = _drivers != drivers;
+            update |= _drivers != drivers;
             _drivers = drivers;
             _nextHardwareCheck = now + 4000;
         }
-        bool handoff = _config.YieldToSteam && _steam;
+        bool handoff = _config.YieldToSteam && _steam.Open;
         update |= handoff != _handoff;
         _handoff = handoff;
         ApplyPlan();
+        TellAboutSteam();
         if (_host != null && _reports?.Consent.Enabled == true && !_config.Paused && now >= _nextReportCheck)
         {
             _nextReportCheck = now + 30000;
@@ -154,10 +152,37 @@ internal sealed partial class ControllerWindow : Shell
             _host?.Live.Connected == true ? Effective.Name + " · " + Labels.Describe(Effective.Output) : "Waiting for " + _config.Source.Name));
     }
 
-    internal static bool IsWindowsShell(string? executable) => executable?.ToLowerInvariant() is
-        "explorer.exe" or "shellexperiencehost.exe" or "startmenuexperiencehost.exe" or "searchhost.exe"
-        or "searchapp.exe" or "systemsettings.exe" or "taskmgr.exe" or "control.exe" or "textinputhost.exe"
-        or "widgets.exe" or "shellhost.exe" or "applicationframehost.exe";
+    // Launchers, notifications and resolution changes can take the foreground for a moment.
+    // Keep a game's controls until something else has stayed in front for a second look.
+    internal void Enter(in ForegroundApp next)
+    {
+        bool leaving = InputRouting.SurfaceOf(_app, Linked(_app.Name)) != Surface.Desktop &&
+            (_app.Name != next.Name || _app.Fullscreen && !next.Fullscreen);
+        if (leaving && _leaving != next.Name) { _leaving = next.Name; return; }
+        _leaving = null;
+        _app = next;
+        if (next.Name != _currentExe) _skipExe = null;
+        _currentExe = next.Name;
+    }
+
+    private bool Linked(string? game) => _snapshot.LinkGames && game != null && _skipExe != game &&
+        _snapshot.ForGame(game).Games.Contains(game, StringComparer.OrdinalIgnoreCase);
+
+    private bool _toldGame, _toldHidden;
+    private void TellAboutSteam()
+    {
+        if (_config.Paused || _config.Source.External || _applied == null) return;
+        if (_applied.Route == InputRoute.SteamGame && !_toldGame)
+        {
+            _toldGame = true;
+            SteamNotice?.Invoke("Steam runs the controls in this game. Open SDC to use your own layout in Steam games.");
+        }
+        else if (_applied.Route.Steam() && _steam.Open && _steam.DeckHidden && !_toldHidden)
+        {
+            _toldHidden = true;
+            SteamNotice?.Invoke("Steam is set to ignore the Deck, so its layout can’t work here. Open SDC to change that.");
+        }
+    }
 
     private void PublishProfile() => ProfileText?.Invoke(_config.Paused ? "Paused" :
         _applied?.Route.Steam() == true ? "Steam Input" : Effective.Name,
@@ -172,22 +197,39 @@ internal sealed partial class ControllerWindow : Shell
         if (Effective.Rumble > 0) _host?.TestRumble();
     }
 
-    private Plan PlanForWindow()
+    internal Plan PlanForWindow()
     {
         var effective = _snapshot.ForGame(_skipExe == _currentExe ? null : _currentExe);
         bool local = IsActive && IsVisible && WindowState != WindowState.Minimized;
-        bool linked = _snapshot.LinkGames && _currentExe != null && _skipExe != _currentExe &&
-            effective.Games.Contains(_currentExe, StringComparer.OrdinalIgnoreCase);
-        var route = InputRouting.Choose(_snapshot, effective, _steam, _shell, _steamMenu, _steamGame, linked, local || _manager);
-        var focus = local
-            ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
-            : route == InputRoute.NativeDesktop ? FocusMode.OriginalDesktop
-            : _manager || (_shell && _snapshot.DesktopOnShell && (effective.Virtual || effective.ViceKeys)) ? FocusMode.Settings : FocusMode.Game;
-        bool localOnly = (local || _manager) && InputRouting.Choose(_snapshot, effective, _steam, _shell,
-            _steamMenu, _steamGame, linked, false).Steam();
+        bool linked = Linked(_currentExe);
+        var surface = InputRouting.SurfaceOf(_app, linked);
+        bool desktop = surface == Surface.Desktop && _snapshot.DesktopOnShell;
+        var now = new RouteContext
+        {
+            SteamOpen = _steam.Open, DeckHidden = _steam.DeckHidden, SteamInputOff = _steam.SteamInputOff,
+            SteamMenu = InputRouting.SteamInterface(_app.Name),
+            SteamGame = _app.SteamLibrary || InputRouting.BlackOpsII(_app.Name),
+            Desktop = desktop, Linked = linked, Local = local || _manager,
+            Protected = _secure || _app.Elevated && surface == Surface.Desktop && !local && !_manager &&
+                (desktop || effective.Output == OutputKind.KeyboardMouse)
+        };
+        var route = InputRouting.Choose(_snapshot, effective, now);
+        var focus = route == InputRoute.NativeDesktop ? FocusMode.OriginalDesktop
+            : local ? Page == "test" && !DialogOpen ? FocusMode.Tester : FocusMode.Settings
+            : _manager || desktop && (effective.Virtual || effective.ViceKeys) ? FocusMode.Settings : FocusMode.Game;
+        bool localOnly = now.Local && InputRouting.Choose(_snapshot, effective, now with { Local = false }).Steam();
+        if (surface == Surface.Mixed && _snapshot.DesktopOnShell && focus == FocusMode.Game) effective = WithMouse(effective);
         return new Plan(effective, _snapshot.Source.External ? _snapshot.ExternalZero : _snapshot.Zero, _drivers,
             _snapshot.Paused, route.Steam(), focus, effective.PointerOverride ?? _snapshot.Pointer, route,
-            _steam && (_steamGame || _steamMenu), localOnly);
+            now.SteamOpen && (now.SteamGame || now.SteamMenu), localOnly);
+    }
+
+    // The same object must come back while nothing changes, or every check would release held buttons.
+    private Profile? _mouseSource, _mouseProfile;
+    private Profile WithMouse(Profile profile)
+    {
+        if (_mouseSource != profile) (_mouseSource, _mouseProfile) = (profile, profile.WithTrackpadMouse());
+        return _mouseProfile!;
     }
 
     private void ApplyPlan()
@@ -205,7 +247,7 @@ internal sealed partial class ControllerWindow : Shell
     {
         _config.Validate();
         _snapshot = SettingsFile.Clone(_config);
-        _handoff = _config.YieldToSteam && _steam;
+        _handoff = _config.YieldToSteam && _steam.Open;
         ApplyPlan();
         if (!_preview)
         {

@@ -21,8 +21,8 @@ public sealed class LibraryAndOwnershipTests
         Assert.True(InputRouting.BlackOpsII(name));
         Assert.False(InputRouting.BlackOpsII("renamed-" + name));
         var settings = new AppSettings();
-        Assert.Equal(InputRoute.SteamGame, InputRouting.Choose(settings, settings.Selected, true, false, false,
-            InputRouting.BlackOpsII(name), false, false));
+        Assert.Equal(InputRoute.SteamGame, InputRouting.Choose(settings, settings.Selected,
+            new() { SteamOpen = true, SteamGame = InputRouting.BlackOpsII(name) }));
     }
 
     [Fact]
@@ -31,7 +31,8 @@ public sealed class LibraryAndOwnershipTests
         var settings = new AppSettings();
         var profile = settings.Selected;
         InputRoute Route(bool steamOpen = true, bool menu = false, bool game = false, bool linked = false, bool local = false, bool shell = false) =>
-            InputRouting.Choose(settings, profile, steamOpen, shell, menu, game, linked, local);
+            InputRouting.Choose(settings, profile, new() { SteamOpen = steamOpen, SteamMenu = menu, SteamGame = game,
+                Linked = linked, Local = local, Desktop = shell });
         Assert.Equal(InputRoute.Sdc, Route());
         Assert.Equal(InputRoute.NativeDesktop, Route(shell: true));
         Assert.Equal(InputRoute.Sdc, Route(shell: true, local: true));

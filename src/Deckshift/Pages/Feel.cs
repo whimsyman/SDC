@@ -105,7 +105,7 @@ internal sealed partial class ControllerWindow
         var response = Card(Stack(Section("Desktop response", "speed", ProfilePicker(195)), Divider(),
             Option("Use separate pointer settings", "Save speed, acceleration and gestures with this preset. Turning off returns to the shared settings.",
                 Profile.PointerOverride != null, on => { Profile.PointerOverride = on ? SettingsFile.Clone(_config.Pointer) : null; Changed(true); }),
-            Divider(12), Option("Original Deck mouse", "Let the Deck or Steam handle the Windows desktop when a gamepad profile is selected. Applies across presets.",
+            Divider(12), Option("Original Deck mouse", "Let the Deck or Steam handle the pointer outside games when a gamepad profile is selected. Applies across presets.",
                 _config.NativeDesktop, on => { _config.NativeDesktop = on; Changed(); }), Divider(12),
             Columns(SliderFor("Acceleration", mouse.Acceleration, 0, 85, v => mouse.Acceleration = v),
                 SliderFor("Trackball glide", mouse.Inertia, 0, 100, v => mouse.Inertia = v), 27),
