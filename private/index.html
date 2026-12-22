@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.workers.dev https://*.justloofy.dev; base-uri 'none'; form-action 'none'">
+<title>SDC reports</title>
+<link rel="icon" href="../images/icon.png">
+<link rel="stylesheet" href="private.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="../images/icon.png" alt="" width="30" height="30">SDC reports</a>
+  <button type="button" id="leave" class="plain" hidden>Sign out</button>
+</header>
+
+<main id="door">
+  <h1>Private reports</h1>
+  <p id="door-text">Enter the key that the setup script showed you.</p>
+  <form id="sign-in">
+    <input type="text" name="username" value="sdc-reports" autocomplete="username" hidden>
+    <label for="key">Key</label>
+    <div class="row"><input id="key" type="password" autocomplete="current-password" required maxlength="200" spellcheck="false"><button>Open</button></div>
+    <label class="check"><input type="checkbox" id="stay"> Stay signed in on this device</label>
+  </form>
+  <p id="door-error" class="error" role="alert"></p>
+</main>
+
+<main id="reports" hidden>
+  <div class="filters">
+    <label>Period <select id="days"><option value="1">Last day</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="180">Last 180 days</option></select></label>
+    <label>Version <select id="version"><option value="">All versions</option></select></label>
+    <label>Game <select id="game"><option value="">All games</option></select></label>
+    <button type="button" id="refresh" class="plain">Refresh</button>
+    <span id="status" role="status"></span>
+  </div>
+  <div id="tiles" class="tiles"></div>
+  <section><h2>Worth fixing</h2><p class="note">Picked from the numbers below.</p><ul id="advice" class="advice"></ul></section>
+  <section><h2>Problems people reported</h2><div id="problems"></div></section>
+  <section><h2>Errors per day</h2><div id="chart"></div></section>
+  <section><h2>Errors and crashes</h2><div id="errors"></div></section>
+  <section><h2>Buttons</h2><p class="note">Repeats are second presses within 90 ms, often an unwanted double. Short presses last under 35 ms.</p><div id="buttons"></div></section>
+  <section><h2>Sticks</h2><p class="note">How far each stick sits from center with no thumb on it, in percent. A deadzone below this lets the game drift.</p><div id="sticks"></div></section>
+  <section><h2>Games</h2><p class="note">Gaps are moments when input arrived late. Refused is input that Windows did not accept.</p><div id="games"></div></section>
+  <section><h2>Control settings in use</h2><div id="settings"></div></section>
+  <section><h2>All reports</h2><div id="all"></div><button type="button" id="more" class="plain" hidden>Show older reports</button></section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script src="private.js"></script>
+</body>
+</html>

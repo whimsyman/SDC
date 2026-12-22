@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>SDC · Steam Deck controls for Windows</title>
+<meta name="description" content="Use every button, stick and trackpad of a Steam Deck running Windows. Free download.">
+<link rel="canonical" href="https://sdc.justloofy.dev/">
+<meta property="og:title" content="SDC · Steam Deck controls for Windows">
+<meta property="og:description" content="Use every button, stick and trackpad of a Steam Deck running Windows.">
+<meta property="og:url" content="https://sdc.justloofy.dev/">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0d1117">
+<link rel="icon" href="images/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="images/icon.png" alt="" width="34" height="34">SDC</a>
+  <nav aria-label="Main">
+    <a href="#setup">Set up</a>
+    <a href="https://github.com/whimsyman/SDC">GitHub</a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <h1>Steam Deck controls that work on Windows</h1>
+    <p class="lead">SDC turns a Deck running Windows into an Xbox or PlayStation controller for your games, and into a mouse and keyboard everywhere else.</p>
+    <div class="get">
+      <a class="button" id="setup-link" href="https://github.com/whimsyman/SDC/releases/download/v1.3.3/SDC-Setup-x64.exe">Download for Windows</a>
+      <p>Version <span id="version">1.3.3</span> · <span id="size">172 MB</span> · 64-bit Windows, Steam Deck LCD and OLED<br>
+        <a id="portable-link" href="https://github.com/whimsyman/SDC/releases/download/v1.3.3/SDC-Portable-x64.zip">Portable ZIP</a>
+        <a id="notes-link" href="https://github.com/whimsyman/SDC/releases/tag/v1.3.3">Release notes and checksums</a></p>
+    </div>
+    <img class="shot" src="images/sdc.webp" width="1170" height="744" alt="SDC showing a Steam Deck, the active profile and the virtual controller choices">
+  </section>
+
+  <section class="two">
+    <div>
+      <h2>One installer, two apps</h2>
+      <dl>
+        <dt>SDC</dt>
+        <dd>Handles the controls. Pick Xbox, PS2, PS3, PS4 or PS5 output, remap any button, tune the sticks, trackpads, gyro and vibration, and keep a mouse on the desktop.</dd>
+        <dt>Deck Manager</dt>
+        <dd>Handles the device. Install Valve’s drivers, and press the ••• button for volume, brightness, power and vibration without leaving the game.</dd>
+      </dl>
+      <div data-since="1.3.4" hidden>
+        <h3>New in 1.3.4</h3>
+        <ul>
+          <li>Pick a controller once. SDC checks what each game supports and switches to one that works, or to keyboard and mouse.</li>
+          <li>The ••• menu opens over fullscreen games at any resolution and stays the same size.</li>
+          <li>Xbox One output.</li>
+          <li>The mouse and its haptics feel the same whether SDC is open or closed.</li>
+        </ul>
+      </div>
+    </div>
+    <img class="panel" src="images/quick-settings.webp" width="558" height="957" loading="lazy" alt="The quick settings menu with volume, brightness, vibration and power">
+  </section>
+
+  <section id="setup">
+    <h2>Set up</h2>
+    <ol>
+      <li><strong>Run the installer on the Deck.</strong> It is a preview without a paid signature, so Windows may ask before it opens the file. The release page lists checksums if you want to verify the download.</li>
+      <li><strong>Open Deck Manager and check Deck drivers.</strong> Install anything missing, then restart.</li>
+      <li><strong>Open SDC, then Settings and Driver setup.</strong> Install USB/IP. It makes Windows see the virtual controller.</li>
+      <li><strong>If you use Steam,</strong> choose Settings, Steam and the Deck, Use SDC everywhere. Steam then leaves the Deck’s buttons to SDC, which prevents double presses.</li>
+    </ol>
+    <p>Already installed? SDC updates itself from Settings, App updates.</p>
+  </section>
+
+  <section data-since="1.3.4" hidden id="reports">
+    <h2>Reports and privacy</h2>
+    <p>SDC asks once whether it may report errors. If you say yes, it sends errors, how often and how long each Deck control is pressed, stick rest positions, the names of games played with SDC, the controller used, control settings, SDC and Windows version, and Deck model.</p>
+    <p>It never sends what you type, the order of your presses, the names of other apps, files, accounts or your name. Reports carry a random number and are deleted after 180 days. The collector does not store IP addresses.</p>
+    <p>To see a report, turn reports off or delete yours, open Settings and go to Error reports.</p>
+  </section>
+</main>
+<footer>
+  <p>SDC is an independent project and is not affiliated with Valve, Microsoft or Sony. <a href="https://github.com/whimsyman/SDC/issues">Report an issue on GitHub</a></p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
