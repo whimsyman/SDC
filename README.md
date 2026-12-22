@@ -1,6 +1,6 @@
 # SDC and Deck Manager for Windows
 
-**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.3.1/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.3.1/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.3.1)
+**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.3.2/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.3.2/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.3.2)
 
 **One installer sets up both apps** for Steam Deck LCD and OLED running Windows x64. Each app can start in the tray at sign-in. Both startup options are checked by default. Choose the device drivers separately in Deck Manager.
 
@@ -11,7 +11,7 @@
 
 **Upgrading from v1.0.0?** Exit both tray apps and run the new installer once. Starting with v1.1.0, both apps share [automatic release downloads](#app-updates). Your existing profiles stay in place.
 
-**New in 1.3.1** · [Choose one controller per game](#game-presets-and-double-input), build presets, keep the original desktop pointer and adjust feedback. Use **Settings → App updates → Check now** with prereleases enabled.
+**New in 1.3.2** · Steadier binds and aim, held keys that repeat on the desktop, no repeated clicks when Steam starts, and desktop controls in Windows Settings and Store apps. Use **Settings → App updates → Check now** with prereleases enabled.
 
 This independent, unsigned preview was tested on a Windows PC with simulated Deck input and live virtual Windows XInput, HID and DirectInput devices. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
 
