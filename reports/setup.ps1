@@ -6,18 +6,30 @@ Set-Location -LiteralPath $PSScriptRoot
 $name = 'sdc-reports'
 $repo = 'whimsyman/SDC'
 
-function Invoke-Wrangler { & npx --yes wrangler@4 @args; if ($LASTEXITCODE -ne 0) { throw "Cloudflare step failed: $($args -join ' ')" } }
-foreach ($tool in 'npx', 'gh') { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Install $tool first." } }
+$env:WRANGLER_HIDE_BANNER = 'true'
 
-Write-Host '1 of 5  Sign in to Cloudflare in the browser window that opens.'
-Invoke-Wrangler login
+# npx.cmd, because the npx.ps1 that PowerShell prefers loses the arguments passed on from a function.
+function Invoke-Wrangler { & npx.cmd --yes wrangler@4 @args; if ($LASTEXITCODE -ne 0) { throw "Cloudflare step failed: $($args -join ' ')" } }
+# Skips anything the tool prints around its answer.
+function ConvertFrom-WranglerList([string]$Text) {
+    $list = [regex]::Match($Text, '(?ms)^\[\s*(\{.*\}\s*)?\]')
+    if (-not $list.Success) { throw "Cloudflare gave an unexpected answer: $Text" }
+    ConvertFrom-Json $list.Value
+}
+foreach ($tool in 'npx.cmd', 'gh') { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Install $tool first." } }
+
+Write-Host '1 of 5  Checking your Cloudflare sign-in.'
+if ((& npx.cmd --yes wrangler@4 whoami | Out-String) -match 'not authenticated') {
+    Write-Host '        Sign in or create a free account in the browser window that opens.'
+    Invoke-Wrangler login
+}
 
 Write-Host '2 of 5  Creating the database.'
-$databases = (Invoke-Wrangler d1 list --json | Out-String) | ConvertFrom-Json
+$databases = ConvertFrom-WranglerList (Invoke-Wrangler d1 list --json | Out-String)
 $database = $databases | Where-Object { $_.name -eq $name } | Select-Object -First 1
 if (-not $database) {
     Invoke-Wrangler d1 create $name | Out-Null
-    $databases = (Invoke-Wrangler d1 list --json | Out-String) | ConvertFrom-Json
+    $databases = ConvertFrom-WranglerList (Invoke-Wrangler d1 list --json | Out-String)
     $database = $databases | Where-Object { $_.name -eq $name } | Select-Object -First 1
 }
 if (-not $database.uuid) { throw 'Cloudflare did not return the database.' }
@@ -47,7 +59,7 @@ $log = Join-Path $env:TEMP ('sdc-' + [guid]::NewGuid().ToString('N') + '.log')
 $env:WRANGLER_OUTPUT_FILE_PATH = $log
 try {
     # Not captured, so Cloudflare's tool can ask its questions here.
-    & npx --yes wrangler@4 deploy
+    & npx.cmd --yes wrangler@4 deploy
     if ($LASTEXITCODE -ne 0) { throw 'Cloudflare did not start the collector. Open Workers & Pages once at https://dash.cloudflare.com, then run this script again.' }
     $output = if (Test-Path -LiteralPath $log) { [IO.File]::ReadAllText($log) } else { '' }
 }
@@ -61,7 +73,7 @@ if ($address -notmatch '^https://[a-z0-9.-]+\.workers\.dev$') { throw 'That is n
 
 Write-Host '4 of 5  Setting the key for your private page.'
 $key = $null
-$secrets = (Invoke-Wrangler secret list --format json | Out-String) | ConvertFrom-Json
+$secrets = ConvertFrom-WranglerList (Invoke-Wrangler secret list --format json | Out-String)
 if ($NewKey -or -not ($secrets | Where-Object { $_.name -eq 'KEY_HASH' })) {
     $bytes = New-Object byte[] 32
     $random = [Security.Cryptography.RandomNumberGenerator]::Create()
