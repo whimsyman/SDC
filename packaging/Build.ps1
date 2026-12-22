@@ -103,7 +103,7 @@ try {
     foreach ($dir in @('src','tests','packaging','reports','site')) {
         foreach ($item in Get-ChildItem -LiteralPath $dir -Recurse -File) {
             $relative = [IO.Path]::GetRelativePath($Root,$item.FullName)
-            if ($relative -match '(^|[\\/])(bin|obj|TestResults)([\\/]|$)') { continue }
+            if ($relative -match '(^|[\\/])(bin|obj|TestResults|node_modules|\.wrangler)([\\/]|$)') { continue }
             if ($item.Extension -notin @('.cs','.csproj','.xaml','.ico','.manifest','.json','.ps1','.iss','.txt','.md','.js','.mjs','.sql','.html','.css','.png','.webp')) { continue }
             $dest = Join-Path $Source $relative
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
