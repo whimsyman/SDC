@@ -149,6 +149,12 @@ internal static partial class Program
                     Require(game.X >= 0 && game.Y >= 0 && game.X + game.Width <= w && game.Y + game.Height <= h, "Panel stays on the screen");
                 }
             }
+        // Windows reports a small desktop for a moment while a screen drops out.
+        var real = new DeckManager.FloatingWindow.Desk(1080, 144);
+        Require(DeckManager.FloatingWindow.Usual(768, 1080, 144, real) == real, "The panel keeps its size while a screen drops out");
+        Require(DeckManager.FloatingWindow.Usual(768, 1080, 96, default) == new DeckManager.FloatingWindow.Desk(1080, 96), "Also right after starting");
+        Require(DeckManager.FloatingWindow.Usual(1080, 720, 96, real) == real, "A game with a lower resolution");
+        Require(DeckManager.FloatingWindow.Usual(720, 1080, 96, new(720, 96)) == new DeckManager.FloatingWindow.Desk(720, 96), "A game with a higher resolution");
         Prepare(manager.Panel, PanelWidth, PanelHeight);
         Capture(manager.Panel, "quick-settings");
         manager.Panel.Navigate(Signal.PanelDown);

@@ -68,6 +68,7 @@ internal static partial class Program
         var start = new ProcessStartInfo(Environment.ProcessPath!, $"--fullscreen-game {api} {width} {height}")
         { RedirectStandardOutput = true, RedirectStandardInput = true, UseShellExecute = false };
         if (layer != "") start.Environment["__COMPAT_LAYER"] = layer;
+        int desktop = GetSystemMetrics(1);
         using var game = Process.Start(start)!;
         Action close = () => { };
         try
@@ -93,12 +94,20 @@ internal static partial class Program
             double seen = Seen(r);
             CaptureOutput(name);
             string open = Front(game, hwnd);
+            // As if Windows changed the size while a screen came back.
+            SetWindowPos(hwnd, 0, 0, 0, r.Right - r.Left + 160, r.Bottom - r.Top + 240, 0x0016);
+            Wait(450);
+            GetWindowRect(hwnd, out var healed);
             game.StandardInput.WriteLine("panel");
             panel.DismissPanel();
             string closing = Front(game, hwnd);
             Wait(500);
             string after = Ask(game) + $", front {open} > {closing} > {Front(game, hwnd)}";
             if (during.StartsWith("closed") || after.StartsWith("closed")) return false;
+            // The same part of the screen as on the desktop, whatever the game does to the resolution.
+            double share = (double)(r.Bottom - r.Top) / screenHeight, usual = (double)Usual(desktop) / desktop;
+            Require(Math.Abs(share - usual) < .01, $"{name}: the menu takes {share:P0} of the height instead of {usual:P0}.");
+            Require(Math.Abs(healed.Bottom - healed.Top - (r.Bottom - r.Top)) <= 3, name + ": the menu kept a wrong size.");
             Console.WriteLine($"{name}: Windows says exclusive {exclusive}. Panel visible {seen:P0}, {r.Right - r.Left}x{r.Bottom - r.Top} on {GetSystemMetrics(0)}x{screenHeight} " +
                 $"({(double)(r.Bottom - r.Top) / screenHeight:P0} of the height)\n    game before: {before}\n    with panel:  {during}\n    closed:      {after}");
         }
@@ -178,6 +187,12 @@ internal static partial class Program
         GetWindowThreadProcessId(front, out uint id);
         var type = new char[64];
         return front == 0 ? "nothing" : front == panel ? "panel" : id == game.Id ? "game" : new string(type, 0, GetClassNameW(front, type, 64));
+    }
+
+    private static int Usual(int desktop)
+    {
+        using var g = System.Drawing.Graphics.FromHwnd(0);
+        return FloatingWindow.Fit(0, 0, GetSystemMetrics(0), desktop, (uint)g.DpiY, 1, PanelWidth, PanelHeight).Height;
     }
 
     private static string Ask(Process game)

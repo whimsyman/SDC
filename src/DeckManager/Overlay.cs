@@ -79,15 +79,20 @@ internal abstract class FloatingWindow : Window
         return new(corner is 0 or 2 ? left + gap : right - w - gap, corner < 2 ? top + gap : bottom - h - gap, w, h, dpi);
     }
 
-    private static readonly Dictionary<string, uint> DeskDpi = [];
+    private static readonly Dictionary<string, Desk> Desks = [];
     private static Desk DeskOf(string display, int height, uint dpi)
     {
         var mode = new DisplayMode { Size = (short)Marshal.SizeOf<DisplayMode>() };
         // -2 is the mode saved for the desktop. Games change only the current one.
         if (!EnumDisplaySettingsW(display, -2, ref mode) || mode.Height <= 0) return default;
-        if (mode.Height == height) DeskDpi[display] = dpi;
-        return new(mode.Height, DeskDpi.GetValueOrDefault(display, dpi));
+        if (mode.Height == height) Desks[display] = new(height, dpi);
+        return Usual(mode.Height, height, dpi, Desks.GetValueOrDefault(display));
     }
+
+    // While a screen drops out for a moment, Windows can report a small desktop which nobody chose, and
+    // the panel would grow. A desktop smaller than the picture counts only if it was really in use.
+    internal static Desk Usual(int saved, int height, uint dpi, Desk known) =>
+        saved < height && known.Height != saved ? new(height, dpi) : new(saved, known.Dpi > 0 ? known.Dpi : dpi);
 
     internal static bool IsExclusive() => GameScreen.IsExclusive();
     protected FloatingWindow(bool passClicks)
@@ -219,7 +224,10 @@ internal abstract class FloatingWindow : Window
         GetDpiForMonitor(_display, 0, out uint dpi, out _);
         var r = info.Bounds;
         var area = Fit(r.Left, r.Top, r.Right, r.Bottom, dpi, _corner, _width, _height, DeskOf(info.Device, r.Bottom - r.Top, dpi));
-        if (force || area != _bounds)
+        // Windows can also resize the panel by itself when a screen comes back.
+        bool resized = GetWindowRect(hwnd, out var real) &&
+            (Math.Abs(real.Right - real.Left - area.Width) > 3 || Math.Abs(real.Bottom - real.Top - area.Height) > 3);
+        if (force || resized || area != _bounds)
         {
             double magnification = dpi / 96.0;
             Width = area.Width / magnification; Height = area.Height / magnification;
