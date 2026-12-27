@@ -81,7 +81,7 @@ internal sealed partial class ControllerWindow : Shell
     {
         _render = null; _status = null;
         if (page is "mapping" or "sticks" or "pads")
-            Header(Head(page switch { "mapping" => "Button mapping", "sticks" => "Sticks & triggers", _ => "Trackpads & gyro" }, 29),
+            Header(PageTitle(page switch { "mapping" => "Button mapping", "sticks" => "Sticks & triggers", _ => "Trackpads & gyro" }),
                 ProfilePicker(222));
         ApplyPlan();
         var body = page switch
@@ -374,11 +374,11 @@ internal sealed partial class ControllerWindow : Shell
     }
 
     private Button ProfilePicker(double width = 0) => Pick("Profile", Profile.Name, _ =>
-        Choose("Select a profile", _config.Profiles.Select(p => (p, p.Name)), Profile, Select), "profiles", width);
+        Choose("Select a profile", _config.Profiles.Select(p => (p, p.Name)), Profile, Select), width);
 
     private Button Selector<T>(string label, T current, Action<T> apply, double width = 175) where T : struct, Enum =>
         Pick(label, Labels.Describe(current), _ => Choose(label, Enum.GetValues<T>().Select(v => (v, Labels.Describe(v))),
-            current, v => { apply(v); Changed(true); }), width: width);
+            current, v => { apply(v); Changed(true); }), width);
 
     internal void SwitchOutput(OutputKind output)
     {

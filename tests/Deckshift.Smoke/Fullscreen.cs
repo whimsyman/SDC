@@ -16,7 +16,7 @@ internal static partial class Program
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
-        Ui.LoadTheme(true);
+        Ui.LoadTheme();
         int idle = args.Contains("--now") ? 0 : 20;
         if (args.FirstOrDefault(a => a.StartsWith("--unity=")) is { } unity)
         {

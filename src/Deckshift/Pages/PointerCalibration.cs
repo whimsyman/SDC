@@ -13,7 +13,7 @@ internal sealed partial class ControllerWindow
         }
         var text = Note("Rest your thumb lightly on the right trackpad. Keep it still and leave the right stick centered.", 15);
         var bar = new ProgressBar { Height = 7, Maximum = 100 };
-        var action = Btn("Start measurement", () => { }, "target", true);
+        var action = Btn("Start measurement", () => { }, true);
         PointerMeasurement? result = null;
         action.Click += (_, _) =>
         {

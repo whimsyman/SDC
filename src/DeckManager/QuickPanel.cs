@@ -12,7 +12,7 @@ internal sealed class QuickPanel : FloatingWindow
     private readonly MiniStats _hud;
     private readonly Action<string> _open;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(160) };
-    private readonly TextBlock _game = Head("Desktop", 19), _controls = Text("", 13, Mid), _clock = Text("", 14, High, true), _battery = Text("", 13, Mid);
+    private readonly TextBlock _game = Head("Desktop", 20), _controls = Text("", 13, Mid), _clock = Text("", 15, High, true), _battery = Text("", 13, Mid);
     private readonly TextBlock _hint = Text("", 13, Mid, false, true);
     private readonly ContentControl _tabs = new() { Focusable = false }, _page = new() { Focusable = false };
     private readonly int[] _last = new int[4];
@@ -22,12 +22,21 @@ internal sealed class QuickPanel : FloatingWindow
     private long _hintUntil;
     private bool _opening, _blocked;
 
-    private static readonly (string Icon, string Name)[] Tabs = [("dash", "Quick"), ("game", "Controls"), ("speed", "System"), ("out", "Tools")];
+    private static readonly string[] Tabs = ["Quick", "Controls", "System", "Tools"];
 
     // One selectable line. Adjust gets -1 or 1 for left and right, and 0 for A.
-    private sealed class Entry(Button button, TextBlock value, Func<string> read, Action<int> adjust, ProgressBar? bar, Func<int?>? level)
+    private sealed class Entry(Button button, TextBlock label, TextBlock value, Func<string> read, Action<int> adjust, ProgressBar? bar, Func<int?>? level, UIElement[] arrows)
     {
-        public Button Button => button;
+        // The picked line turns light with dark text, so it stands out over any game and at arm's length.
+        public void Pick(bool on)
+        {
+            button.Background = on ? ColorOf("Picked") : Clear;
+            label.Foreground = value.Foreground = on ? Ink : High;
+            foreach (var arrow in arrows) arrow.Visibility = on ? Visibility.Visible : Visibility.Hidden;
+            if (bar == null) return;
+            bar.Foreground = on ? Ink : Accent;
+            bar.Background = on ? Low : ColorOf("Track");
+        }
         public Action<int> Adjust => adjust;
         public void Update()
         {
@@ -57,16 +66,16 @@ internal sealed class QuickPanel : FloatingWindow
             };
             if (key.HasValue) { e.Handled = true; if (!e.IsRepeat || e.Key != Key.Enter) Navigate(key.Value); }
         };
-        var header = Sides(Stack(_game, _controls.MarginOf(0, 4)), Stack(_clock, _battery), Tile("game", 44).MarginOf(0, 0, 13));
-        var close = Btn("Close", DismissPanel, "x", ghost: true);
-        close.MinHeight = 30; close.Padding = Space(8, 3); close.FontSize = 13;
-        var footer = Stack(Divider(11), Sides(_hint, close));
+        var header = Sides(Stack(_game, _controls.MarginOf(0, 4)), Stack(_clock, _battery)).MarginOf(14, 0, 14);
+        var close = Btn("Close", DismissPanel, ghost: true);
+        close.MinHeight = 38; close.MinWidth = 80; close.HorizontalContentAlignment = HorizontalAlignment.Right; close.Padding = Space(14, 3);
+        var footer = Sides(_hint.MarginOf(14), close);
         DockPanel.SetDock(header, Dock.Top); DockPanel.SetDock(footer, Dock.Bottom); DockPanel.SetDock(_tabs, Dock.Top);
         var body = new DockPanel { LastChildFill = true };
         body.Children.Add(header); body.Children.Add(_tabs); body.Children.Add(footer); body.Children.Add(_page);
         _page.VerticalContentAlignment = VerticalAlignment.Top;
-        var card = Box(body, Paint("#11151E"), 17, 0, Paint("#45435E"));
-        card.Padding = new Thickness(20, 19, 20, 13);
+        var card = Box(body, ColorOf("Base"), DialogCorner, 0, ColorOf("Track"));
+        card.Padding = new Thickness(7, 17, 7, 9);
         card.Width = BaseWidth; card.Height = BaseHeight;
         Content = new Viewbox { Child = card };
         _model.Updated += Update;
@@ -75,7 +84,7 @@ internal sealed class QuickPanel : FloatingWindow
         ShowTab(0);
     }
 
-    public void Hint(string text) { _hint.Text = text; _hint.Foreground = Accent; _hintUntil = Environment.TickCount64 + 4500; }
+    public void Hint(string text) { _hint.Text = text; _hint.Foreground = High; _hintUntil = Environment.TickCount64 + 4500; }
     private void OpenPage(string page) { DismissPanel(false); _open(page); }
 
     private void Ask(Signal signal, bool close = false)
@@ -114,28 +123,32 @@ internal sealed class QuickPanel : FloatingWindow
         {
             int index = i;
             bool on = i == _tab;
-            var button = Btn(Tabs[i].Name, () => ShowTab(index), ghost: true);
-            button.Content = Row(Ui.Icon(Tabs[i].Icon, 16, on ? Accent : Mid).MarginOf(0, 0, 7), Text(Tabs[i].Name, 13, on ? High : Mid, on));
-            button.Background = on ? ColorOf("Tint") : Clear;
-            button.Padding = Space(4, 6); button.MinHeight = 38;
-            strip.Children.Add(button);
+            var button = Btn(Tabs[i], () => ShowTab(index), ghost: true);
+            button.Content = Text(Tabs[i], 15, on ? High : Mid, on);
+            button.Padding = Space(4, 6); button.MinHeight = 40;
+            var frame = Box(button, Clear, stroke: on ? High : Clear);
+            frame.BorderThickness = new Thickness(0, 0, 0, 3);
+            strip.Children.Add(frame);
         }
-        _tabs.Content = Box(strip, Paint("#0C1017"), 11, 3, Line).MarginOf(0, 16, 0, 12);
+        var tabs = Box(strip, Clear, stroke: Line).MarginOf(0, 10, 0, 7);
+        tabs.BorderThickness = new Thickness(0, 0, 0, 1);
+        _tabs.Content = tabs;
         Select(_last[_tab]);
         Update();
     }
 
-    private void Add(StackPanel list, string icon, string label, Func<string> read, Action<int> adjust, Func<int?>? level = null, Action<int>? set = null, bool arrows = true)
+    private void Add(StackPanel list, string label, Func<string> read, Action<int> adjust, Func<int?>? level = null, Action<int>? set = null, bool arrows = true)
     {
         int index = _rows.Count;
-        var value = Text("", 14, Accent, true);
-        value.MaxWidth = 196;
-        var side = arrows ? Row(Ui.Icon("left", 13, Low).MarginOf(0, 0, 7), value, Ui.Icon("right", 13, Low).MarginOf(7)) : Row(value, Ui.Icon("right", 14, Low).MarginOf(8));
-        var row = Stack(Sides(Text(label, 15, High, true), side, Ui.Icon(icon, 18, Mid).MarginOf(0, 0, 12)));
+        var name = Text(label, 15);
+        var value = Text("", 15, High, true);
+        value.MaxWidth = 210;
+        UIElement[] marks = arrows ? [Ui.Icon("left", 13, Ink).MarginOf(0, 0, 4), Ui.Icon("right", 13, Ink).MarginOf(1, 0, -14)] : [];
+        var row = Stack(Sides(name, arrows ? Row(marks[0], value, marks[1]) : value));
         ProgressBar? bar = null;
-        if (level != null) row.Children.Add((bar = new ProgressBar { Height = 6 }).MarginOf(0, 11, 0, 0));
+        if (level != null) row.Children.Add((bar = new ProgressBar { Height = 6 }).MarginOf(0, 10, 0, 0));
         var button = Btn(label, () => { Select(index); adjust(0); }, ghost: true);
-        button.MinHeight = level != null ? 63 : 47;
+        button.MinHeight = level != null ? 68 : 53;
         button.Padding = Space(14, 9);
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Content = row;
@@ -148,13 +161,14 @@ internal sealed class QuickPanel : FloatingWindow
                 set((int)Math.Round(Math.Clamp((at.X - 14) / (button.ActualWidth - 28), 0, 1) * 100));
                 e.Handled = true;
             };
-        _rows.Add(new Entry(button, value, read, adjust, bar, level));
-        list.Children.Add(button.MarginOf(0, 0, 0, 5));
+        _rows.Add(new Entry(button, name, value, read, adjust, bar, level, marks));
+        if (index > 0) list.Children.Add(Divider(0).MarginOf(14, 0, 14));
+        list.Children.Add(button);
     }
 
     private static string OnOff(bool? on) => on switch { true => "On", false => "Off", _ => "Start SDC" };
 
-    private void Volume(StackPanel list) => Add(list, "volume", "Volume",
+    private void Volume(StackPanel list) => Add(list, "Volume",
         () => _model.Current.Volume is not int v ? "Unavailable" : _model.Current.Muted ? "Muted" : v + "%",
         d =>
         {
@@ -163,15 +177,15 @@ internal sealed class QuickPanel : FloatingWindow
             else _model.ChangeVolume(Math.Clamp(v + d * _model.Settings.Step, 0, 100), false);
         }, () => _model.Current.Volume, v => _model.ChangeVolume(v, false));
 
-    private void Vibration(StackPanel list) => Add(list, "vibe", "Vibration",
+    private void Vibration(StackPanel list) => Add(list, "Vibration",
         () => Sdc?.Haptics is not int level ? "Start SDC" : level == 0 ? "Muted" : level + "%",
         d => { if (d == 0) Ask(Signal.OpenHaptics, true); else Ask(d < 0 ? Signal.HapticsDown : Signal.HapticsUp); }, () => Sdc?.Haptics);
 
-    private void Controller(StackPanel list) => Add(list, "game", "Controller",
+    private void Controller(StackPanel list) => Add(list, "Controller",
         () => Sdc == null ? "Start SDC" : Sdc.Controller,
         d => { if (Sdc?.Output == OutputKind.SteamInput) Ask(Signal.OpenProfiles, true); else Ask(d < 0 ? Signal.PreviousController : Signal.NextController); });
 
-    private void Power(StackPanel list) => Add(list, "bolt", "Power",
+    private void Power(StackPanel list) => Add(list, "Power",
         () => _model.Current.Power?.ToString() ?? "Unavailable",
         d =>
         {
@@ -179,15 +193,15 @@ internal sealed class QuickPanel : FloatingWindow
             _model.ChangePower((PowerMode)(((int)mode + (d < 0 ? 2 : 1)) % 3));
         });
 
-    private void Stats(StackPanel list) => Add(list, "pulse", "Stats strip", () => OnOff(_hud.IsVisible), d =>
+    private void Stats(StackPanel list) => Add(list, "Stats strip", () => OnOff(_hud.IsVisible), d =>
     {
         if (d == 0 || _hud.IsVisible != (d > 0)) _hud.Toggle();
         Update();
     });
 
-    private void KeyboardRow(StackPanel list) => Add(list, "keyboard", "On-screen keyboard", () => "Open", d => { if (d == 0) Launch("osk.exe"); }, arrows: false);
+    private void KeyboardRow(StackPanel list) => Add(list, "On-screen keyboard", () => "Open", d => { if (d == 0) Launch("osk.exe"); }, arrows: false);
 
-    private void Report(StackPanel list) => Add(list, "warning", "Report a problem", () => "Send", d =>
+    private void Report(StackPanel list) => Add(list, "Report a problem", () => "Send", d =>
     {
         if (d != 0) return;
         Ask(Signal.ReportProblem, true);
@@ -196,7 +210,7 @@ internal sealed class QuickPanel : FloatingWindow
     private void Quick(StackPanel list)
     {
         Volume(list);
-        Add(list, "light", "Brightness", () => _model.Current.Brightness is int v ? v + "%" : "Unavailable",
+        Add(list, "Brightness", () => _model.Current.Brightness is int v ? v + "%" : "Unavailable",
             d =>
             {
                 if (_model.Current.Brightness is not int v) { Hint("No adjustable screen detected."); return; }
@@ -208,28 +222,28 @@ internal sealed class QuickPanel : FloatingWindow
     private void Controls(StackPanel list)
     {
         Controller(list);
-        Add(list, "check", "Fit every game", () => OnOff(Sdc?.Automatic), _ => Ask(Signal.ToggleAutomatic));
-        Add(list, "profiles", "Profile", () => Sdc?.Profile ?? "Start SDC",
+        Add(list, "Fit every game", () => OnOff(Sdc?.Automatic), _ => Ask(Signal.ToggleAutomatic));
+        Add(list, "Profile", () => Sdc?.Profile ?? "Start SDC",
             d => { if (d == 0) Ask(Signal.OpenProfiles, true); else Ask(d < 0 ? Signal.PreviousProfile : Signal.NextProfile); });
-        Add(list, "target", "Mouse", () => Sdc == null ? "Start SDC" : Sdc.SdcMouse ? "SDC mouse" : "Deck’s own mouse", _ => Ask(Signal.ToggleMouse));
+        Add(list, "Mouse", () => Sdc == null ? "Start SDC" : Sdc.SdcMouse ? "SDC mouse" : "Deck’s own mouse", _ => Ask(Signal.ToggleMouse));
         Vibration(list);
-        Add(list, "refresh", "Reconnect controller", () => "Run", d => { if (d == 0) { Ask(Signal.ReconnectController); Hint("Reconnecting the controller…"); } }, arrows: false);
+        Add(list, "Reconnect controller", () => "Run", d => { if (d == 0) { Ask(Signal.ReconnectController); Hint("Reconnecting the controller…"); } }, arrows: false);
         Report(list);
     }
 
     private void SystemPage(StackPanel list)
     {
-        Border Reading(string label, Func<SystemReadings, int?> read, string unit)
+        StackPanel Reading(string label, Func<SystemReadings, int?> read, string unit)
         {
-            var value = Text("", 17, High, true);
+            var value = Text("", 19, High, true);
             _live.Add(() => value.Text = read(_model.Current) is int number ? number + unit : "–");
-            return Box(Stack(Text(label, 12.5, Mid), value.MarginOf(0, 3)), Paint("#0C1017"), 10, 10, Line);
+            return Stack(Text(label, 13, Mid), value.MarginOf(0, 1));
         }
-        var top = Columns(Reading("CPU", s => s.Cpu, "%"), Reading("Memory", s => s.Memory, "%"), 7);
-        var next = Columns(Reading("Temperature", s => s.Temp, " °C"), Reading("Fan", s => s.Rpm, " RPM"), 7);
-        list.Children.Add(top.MarginOf(0, 0, 0, 7)); list.Children.Add(next.MarginOf(0, 0, 0, 10));
+        var top = Columns(Reading("CPU", s => s.Cpu, "%"), Reading("Memory", s => s.Memory, "%"), 14);
+        var next = Columns(Reading("Temperature", s => s.Temp, " °C"), Reading("Fan", s => s.Rpm, " RPM"), 14);
+        list.Children.Add(top.MarginOf(14, 7, 14, 12)); list.Children.Add(next.MarginOf(14, 0, 14, 12));
         Power(list);
-        Add(list, "fan", "Fan mode", () => _model.FanPending ? "Applying…" : _model.Current.Fan == null ? "Set up" : ManagerState.FanName(_model.Current.Fan?.Mode), d =>
+        Add(list, "Fan mode", () => _model.FanPending ? "Applying…" : _model.Current.Fan == null ? "Set up" : ManagerState.FanName(_model.Current.Fan?.Mode), d =>
         {
             if (_model.Current.Fan is not FanState fan || !_model.IsDeck) { OpenPage("fans"); return; }
             var modes = new[] { FanMode.Firmware, FanMode.SteamOS, FanMode.Maximum };
@@ -239,7 +253,7 @@ internal sealed class QuickPanel : FloatingWindow
         });
         Stats(list);
         string[] corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
-        Add(list, "screen", "Stats position", () => corners[_model.Settings.HudCorner], d =>
+        Add(list, "Stats position", () => corners[_model.Settings.HudCorner], d =>
         {
             _model.Settings.HudCorner = (_model.Settings.HudCorner + (d < 0 ? 3 : 1)) % 4;
             _model.Changed();
@@ -251,11 +265,11 @@ internal sealed class QuickPanel : FloatingWindow
     private void Tools(StackPanel list)
     {
         KeyboardRow(list);
-        Add(list, "copy", "Screenshot", () => "Take", d => { if (d == 0) { DismissPanel(); Ask(Signal.Screenshot); } }, arrows: false);
-        Add(list, "panel", "Switch app", () => "Open", d => { if (d == 0) Launch("explorer.exe", "shell:::{3080F90E-D7AD-11D9-BD95-0000947B0257}"); }, arrows: false);
-        Add(list, "screen", "Show desktop", () => "Open", d => { if (d == 0) Launch("explorer.exe", "shell:::{3080F90D-D7AD-11D9-BD95-0000947B0257}"); }, arrows: false);
-        Add(list, "game", "SDC", () => "Open", d => { if (d == 0) Ask(Signal.ShowController, true); }, arrows: false);
-        Add(list, "sliders", "Deck Manager", () => "Open", d => { if (d == 0) OpenPage("home"); }, arrows: false);
+        Add(list, "Screenshot", () => "Take", d => { if (d == 0) { DismissPanel(); Ask(Signal.Screenshot); } }, arrows: false);
+        Add(list, "Switch app", () => "Open", d => { if (d == 0) Launch("explorer.exe", "shell:::{3080F90E-D7AD-11D9-BD95-0000947B0257}"); }, arrows: false);
+        Add(list, "Show desktop", () => "Open", d => { if (d == 0) Launch("explorer.exe", "shell:::{3080F90D-D7AD-11D9-BD95-0000947B0257}"); }, arrows: false);
+        Add(list, "SDC", () => "Open", d => { if (d == 0) Ask(Signal.ShowController, true); }, arrows: false);
+        Add(list, "Deck Manager", () => "Open", d => { if (d == 0) OpenPage("home"); }, arrows: false);
         Report(list);
     }
 
@@ -315,11 +329,7 @@ internal sealed class QuickPanel : FloatingWindow
         if (_rows.Count == 0) return;
         index = (index + _rows.Count) % _rows.Count;
         _last[_tab] = index;
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            _rows[i].Button.Background = i == index ? ColorOf("Tint") : ColorOf("Panel");
-            _rows[i].Button.BorderBrush = i == index ? Accent : Line;
-        }
+        for (int i = 0; i < _rows.Count; i++) _rows[i].Pick(i == index);
     }
 
     public void Navigate(Signal command)
@@ -343,9 +353,9 @@ internal sealed class QuickPanel : FloatingWindow
     {
         var value = _model.Current;
         _clock.Text = DateTime.Now.ToString("t");
-        _battery.Text = value.Battery is int b ? b + "%" + (value.OnAc ? " · charging" : "") : value.OnAc ? "AC power" : "";
+        _battery.Text = value.Battery is int b ? b + "%" + (value.OnAc ? ", charging" : "") : value.OnAc ? "AC power" : "";
         _game.Text = Sdc?.Game ?? "Quick settings";
-        _controls.Text = Sdc == null ? "SDC isn’t running" : Sdc.Paused ? "SDC is paused" : Sdc.Controller + (Sdc.Reason != null ? "  ·  Picked for this game" : "");
+        _controls.Text = Sdc == null ? "SDC isn’t running" : Sdc.Paused ? "SDC is paused" : Sdc.Controller + (Sdc.Reason != null ? ", picked for this game" : "");
         _controls.ToolTip = Sdc?.Reason;
         foreach (var row in _rows) row.Update();
         foreach (var reading in _live) reading();

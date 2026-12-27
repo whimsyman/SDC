@@ -18,7 +18,7 @@ internal static partial class Program
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
-        Ui.LoadTheme(false);
+        Ui.LoadTheme();
         var controller = new ControllerWindow(() => { }, true);
         Prepare(controller);
         WindowSwitching(controller);
@@ -122,7 +122,6 @@ internal static partial class Program
         Require(controller.DialogOpen, "Preserve existing Vice City links until confirmed");
         controller.Dismiss();
         controller.Stop(); controller.StopUpdates(); controller.Finish();
-        Ui.LoadTheme(true);
         var manager = new DeckManager.ManagerWindow(() => { }, true);
         Prepare(manager);
         foreach (var page in new[] { "home", "drivers", "controllers", "fans", "overlay", "settings" })

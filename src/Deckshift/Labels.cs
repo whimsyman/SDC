@@ -49,9 +49,9 @@ internal static class Labels
         if (!category) return name;
         return action switch
         {
-            ActionId.None => name, <= ActionId.Mic => "Gamepad  ·  " + name,
-            <= ActionId.ScrollDown or ActionId.Precision => "Mouse  ·  " + name, < ActionId.Backspace => "Shortcut  ·  " + name,
-            _ => "Keyboard  ·  " + name
+            ActionId.None => name, <= ActionId.Mic => "Gamepad: " + name,
+            <= ActionId.ScrollDown or ActionId.Precision => "Mouse: " + name, < ActionId.Backspace => "Shortcut: " + name,
+            _ => "Keyboard: " + name
         };
     }
 }

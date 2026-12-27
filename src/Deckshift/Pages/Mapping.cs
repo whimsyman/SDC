@@ -28,7 +28,7 @@ internal sealed partial class ControllerWindow
             .Where(a => a != ActionId.Mic || Profile.Output == OutputKind.DualSense)
             .Where(a => a != ActionId.PadClick || Profile.Touchpad || key is DeckButton.LeftPadClick or DeckButton.RightPadClick)
             .Select(action => (action, action == ActionId.PadClick && !Profile.Touchpad
-                ? "Gamepad  ·  Automatic pad click" : Labels.ActionName(action, Profile, true)));
+                ? "Gamepad: Automatic pad click" : Labels.ActionName(action, Profile, true)));
         Choose("Map " + Labels.Describe(key) + (driving ? " · Driving" : ""), options, Profile.Binding(key, driving), chosen =>
         {
             if (driving)
@@ -46,61 +46,62 @@ internal sealed partial class ControllerWindow
     {
         if (Profile.Output == OutputKind.SteamInput) return HandoffNote();
         var monitors = new Dictionary<DeckButton, Border>();
-        Border Group(string name, string symbol, params DeckButton[] buttons)
+        Border Group(string name, params DeckButton[] buttons)
         {
-            var list = Stack(Row(Ui.Icon(symbol, 19, Accent).MarginOf(0, 0, 10), Head(name, 17)).MarginOf(3, 1, 0, 12));
+            var list = new StackPanel { Margin = new Thickness(-5, 0, -5, 0) };
             foreach (var key in buttons)
             {
                 var btn = Btn(KeyHint(key), () => Rebind(key), ghost: true);
-                btn.MinHeight = 45; btn.Padding = Space(8, 5);
+                btn.MinHeight = 45; btn.Padding = Space(5, 5);
                 btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                var mapping = Text(Labels.ActionName(Profile.Binding(key, EditingVehicle), Profile), 14, High, true);
-                mapping.MaxWidth = 165;
-                btn.Content = Sides(Text(Labels.Describe(key), 14, Mid), Row(mapping, Ui.Icon("right", 14, Low).MarginOf(9)));
-                var spot = Box(btn, Clear, 8);
+                var action = Profile.Binding(key, EditingVehicle);
+                var mapping = Text(Labels.ActionName(action, Profile), 14, action == ActionId.None ? Mid : High, action != ActionId.None);
+                mapping.MaxWidth = 190;
+                btn.Content = Sides(Text(Labels.Describe(key), 14, Mid), mapping);
+                var spot = Box(btn, Clear, Corner);
                 list.Children.Add(spot);
                 monitors.Add(key, spot);
             }
-            return Card(list, 14);
+            return Section(name, list);
         }
-        var left = Stack(
-            Group("Face buttons", "buttons", DeckButton.A, DeckButton.B, DeckButton.X, DeckButton.Y),
-            Group("Directional pad", "target", DeckButton.Up, DeckButton.Down, DeckButton.Left, DeckButton.Right).MarginOf(0, 14),
-            Group("Menu & system", "panel", DeckButton.View, DeckButton.Menu, DeckButton.Steam, DeckButton.QuickAccess).MarginOf(0, 14));
-        var right = Stack(
-            Group("Rear buttons", "game", DeckButton.L4, DeckButton.R4, DeckButton.L5, DeckButton.R5),
-            Group("Shoulders & triggers", "sliders", DeckButton.L1, DeckButton.R1, DeckButton.L2, DeckButton.R2).MarginOf(0, 14),
-            Group("Sticks & trackpads", "pads", DeckButton.L3, DeckButton.R3, DeckButton.LeftPadClick, DeckButton.RightPadClick,
-                DeckButton.LeftStickTouch, DeckButton.RightStickTouch, DeckButton.LeftPadTouch, DeckButton.RightPadTouch).MarginOf(0, 14));
-        left.Children.Add(Card(Setting("Reset bindings", "Restore the button layout for this profile.", Btn("Reset", () =>
-            Confirm("Reset button mapping?", "Stick, trigger and gyro settings will stay as they are.", "Reset", () =>
-            {
-                if (Profile.ViceCity != VicePreset.None && ViceCityProfiles.Create(Profile.ViceCity) is { } template && template.Output == Profile.Output)
+        var left = Sections(
+            Group("Face buttons", DeckButton.A, DeckButton.B, DeckButton.X, DeckButton.Y),
+            Group("Directional pad", DeckButton.Up, DeckButton.Down, DeckButton.Left, DeckButton.Right),
+            Group("Menu & system", DeckButton.View, DeckButton.Menu, DeckButton.Steam, DeckButton.QuickAccess),
+            Section(null, Setting("Reset bindings", "Restore the button layout for this profile.", Btn("Reset", () =>
+                Confirm("Reset button mapping?", "Stick, trigger and gyro settings will stay as they are.", "Reset", () =>
                 {
-                    Profile.Buttons = template.Buttons;
-                    Profile.Driving = template.Driving;
-                }
-                else Profile.Buttons = Profile.Virtual ? Profile.DefaultButtons() : Profile.Desktop(Profile.LeftStick.Mode == StickMode.Wasd).Buttons;
-                Changed(true);
-            }), "refresh")), 15).MarginOf(0, 14));
+                    if (Profile.ViceCity != VicePreset.None && ViceCityProfiles.Create(Profile.ViceCity) is { } template && template.Output == Profile.Output)
+                    {
+                        Profile.Buttons = template.Buttons;
+                        Profile.Driving = template.Driving;
+                    }
+                    else Profile.Buttons = Profile.Virtual ? Profile.DefaultButtons() : Profile.Desktop(Profile.LeftStick.Mode == StickMode.Wasd).Buttons;
+                    Changed(true);
+                })))));
+        var right = Sections(
+            Group("Rear buttons", DeckButton.L4, DeckButton.R4, DeckButton.L5, DeckButton.R5),
+            Group("Shoulders & triggers", DeckButton.L1, DeckButton.R1, DeckButton.L2, DeckButton.R2),
+            Group("Sticks & trackpads", DeckButton.L3, DeckButton.R3, DeckButton.LeftPadClick, DeckButton.RightPadClick,
+                DeckButton.LeftStickTouch, DeckButton.RightStickTouch, DeckButton.LeftPadTouch, DeckButton.RightPadTouch));
         DeckButton? previous = null;
         _render = live =>
         {
             var pressed = Tuning.WithThresholds(live.Raw, Profile);
             if (pressed == previous) return;
             previous = pressed;
-            foreach (var (button, spot) in monitors) spot.Background = (pressed & button) != 0 ? ColorOf("Tint") : Clear;
+            foreach (var (button, spot) in monitors) spot.Background = (pressed & button) != 0 ? ColorOf("Live") : Clear;
         };
         FrameworkElement instructions = Profile.ViceKeys
             ? Columns(Note("Y toggles the driving layer. R5 corrects it after a cutscene.", 14),
                 Segments(new[] { (false, "On foot"), (true, "Driving") }, EditingVehicle,
                     driving => { _editVehicle = driving; RefreshPage(); }), 16, 1.35)
             : Note("Choose a button to reassign it. Changes save to this profile automatically.", 14);
-        return Stack(instructions.MarginOf(0, 0, 0, 16), Columns(left, right));
+        return Stack(instructions.MarginOf(0, 0, 0, 18), Columns(left, right));
     }
 
-    private FrameworkElement HandoffNote() => Card(Setting("Steam controls this layout",
-        "Choose a gamepad or desktop profile to edit SDC settings.", Btn("Profiles", () => Navigate("profiles"), "profiles"), "game"));
+    private FrameworkElement HandoffNote() => Section(null, Setting("Steam controls this layout",
+        "Choose a gamepad or desktop profile to edit SDC settings.", Btn("Profiles", () => Navigate("profiles"))));
 
     private FrameworkElement Sticks()
     {
@@ -110,7 +111,7 @@ internal sealed partial class ControllerWindow
         {
             var s = left ? Profile.LeftStick : Profile.RightStick;
             var graph = new AxisGraph { Height = 140, Width = 140 };
-            var value = Text("0%", 19, Accent, true);
+            var value = Text("0%", 17, High, true);
             meters.Add(state =>
             {
                 var raw = left ? state.LeftStick : state.RightStick;
@@ -118,7 +119,7 @@ internal sealed partial class ControllerWindow
                 graph.Update(raw, tuned, s.Deadzone / 100.0);
                 value.Text = tuned.Length().ToString("P0");
             });
-            return Card(Stack(Sides(Head(left ? "Left stick" : "Right stick"), value), graph.MarginOf(0, 8, 0, 14),
+            return Section(left ? "Left stick" : "Right stick", Stack(graph.MarginOf(0, 0, 0, 14),
                 Setting("Behavior", null, Selector("Stick behavior", s.Mode, v => s.Mode = v)),
                 Setting("Response", null, Selector("Response curve", s.Curve, v => s.Curve = v)).MarginOf(0, 10),
                 Divider(14),
@@ -127,27 +128,27 @@ internal sealed partial class ControllerWindow
                 Range("Anti-deadzone", s.AntiDeadzone, 0, 40, v => { s.AntiDeadzone = v; Changed(); }),
                 Range("Sensitivity", s.Sensitivity, 10, 200, v => { s.Sensitivity = v; Changed(); }),
                 Columns(Setting("Invert X", null, Switch("Invert stick X", s.InvertX, v => { s.InvertX = v; Changed(); })),
-                    Setting("Invert Y", null, Switch("Invert stick Y", s.InvertY, v => { s.InvertY = v; Changed(); })))));
+                    Setting("Invert Y", null, Switch("Invert stick Y", s.InvertY, v => { s.InvertY = v; Changed(); })), 24)), value);
         }
 
         Border Trigger(bool left)
         {
             var s = left ? Profile.LeftTrigger : Profile.RightTrigger;
             var bar = new ProgressBar();
-            var pct = Text("0%", 15, Accent, true);
+            var pct = Text("0%", 17, High, true);
             meters.Add(state =>
             {
                 float tuned = Tuning.Trigger(left ? state.LeftTrigger : state.RightTrigger, s);
                 pct.Text = tuned.ToString("P0"); bar.Value = tuned * 100;
             });
-            return Card(Stack(Sides(Head(left ? "L2 trigger" : "R2 trigger"), pct), bar.MarginOf(0, 16, 0, 18),
+            return Section(left ? "L2 trigger" : "R2 trigger", Stack(bar.MarginOf(0, 4, 0, 18),
                 Range("Start", s.Start, 0, 45, v => { s.Start = v; Changed(); }),
                 Range("Full pull", s.End, 50, 100, v => { s.End = v; Changed(); }),
                 Range("Digital press threshold", s.Press, 1, 100, v => { s.Press = v; Changed(); }),
-                Setting("Hair trigger", "Send a full pull as soon as the trigger engages.", Switch("Hair trigger", s.HairTrigger, v => { s.HairTrigger = v; Changed(); }))));
+                Setting("Hair trigger", "Send a full pull as soon as the trigger engages.", Switch("Hair trigger", s.HairTrigger, v => { s.HairTrigger = v; Changed(); }))), pct);
         }
-        var page = Stack(Columns(Stick(true), Stick(false)), Columns(Trigger(true), Trigger(false)).MarginOf(0, 16),
-            Card(Setting("Center calibration", "Measure neutral stick positions and gyro drift together.", Btn("Calibrate", Calibrate, "target"))).MarginOf(0, 16));
+        var page = Sections(Columns(Stick(true), Stick(false)), Columns(Trigger(true), Trigger(false)),
+            Section(null, Setting("Center calibration", "Measure neutral stick positions and gyro drift together.", Btn("Calibrate", Calibrate))));
         _render = live => { var state = _config.ActiveZero.Apply(live.Raw); foreach (var meter in meters) meter(state); };
         return page;
     }
@@ -168,36 +169,34 @@ internal sealed partial class ControllerWindow
                 pressure.Value = value * 100; label.Text = value.ToString("P0");
             });
             string effective = s.Mode == PadMode.Automatic ? Labels.Describe(Profile.EffectivePad(left)) : "";
-            return Card(Stack(Row(Ui.Icon("pads", 20, Accent).MarginOf(0, 0, 10), Head(left ? "Left trackpad" : "Right trackpad")),
-                Setting("Behavior", effective, Selector("Trackpad behavior", s.Mode, v => s.Mode = v, 155)).MarginOf(0, 18, 0, 12),
+            return Section(left ? "Left trackpad" : "Right trackpad", Stack(
+                Setting("Behavior", effective, Selector("Trackpad behavior", s.Mode, v => s.Mode = v, 155)).MarginOf(0, 0, 0, 12),
                 Range("Sensitivity", s.Sensitivity, 10, 300, v => { s.Sensitivity = v; Changed(); }),
                 Range("Click pressure", s.ClickPressure, 0, 100, v => { s.ClickPressure = v; Changed(); }, format: n => n == 0 ? "Hardware" : n + "%"),
                 Setting("Invert vertical axis", null, Switch("Invert trackpad Y", s.InvertY, v => { s.InvertY = v; Changed(); })),
                 Divider(12), Sides(Text("Live pressure", 13, Mid), label), pressure.MarginOf(0, 9, 0, 5)));
         }
-        var angle = Text("0 °/s", 14, Accent, true);
-        var card = Stack(Sides(Row(Ui.Icon("gyro", 21, Accent).MarginOf(0, 0, 10), Head("Gyro aiming")), angle),
+        var angle = Text("0 °/s", 14, High, true);
+        var gyro = Section("Gyro aiming", Stack(
             Columns(Setting("Output", null, Selector("Gyro output", m.Mode, v => m.Mode = v, 155)),
-                Setting("Activate", null, Selector("Gyro activation", m.Gate, v => m.Gate = v, 215)), 32).MarginOf(0, 16),
+                Setting("Activate", null, Selector("Gyro activation", m.Gate, v => m.Gate = v, 215))),
             Columns(Setting("Turn axis", null, Selector("Horizontal rotation", m.Axis, v => m.Axis = v, 155)),
                 Columns(Setting("Invert X", null, Switch("Invert gyro X", m.InvertX, v => { m.InvertX = v; Changed(); })),
-                    Setting("Invert Y", null, Switch("Invert gyro Y", m.InvertY, v => { m.InvertY = v; Changed(); }))), 32).MarginOf(0, 12),
+                    Setting("Invert Y", null, Switch("Invert gyro Y", m.InvertY, v => { m.InvertY = v; Changed(); })), 24)).MarginOf(0, 12),
             Divider(15),
             Columns(Range("Aim sensitivity", m.Sensitivity, 5, 400, v => { m.Sensitivity = v; Changed(); }),
-                Range("Smoothing", m.Smoothing, 0, 95, v => { m.Smoothing = v; Changed(); }), 32),
+                Range("Smoothing", m.Smoothing, 0, 95, v => { m.Smoothing = v; Changed(); })),
             Columns(Range("Noise threshold", m.Threshold, 0, 50, v => { m.Threshold = v; Changed(); }, format: n => $"{n/10.0:F1} °/s"),
-                Setting("Native PS motion", "Send sensor data to PS4 and PS5 games.", Switch("Native PlayStation motion", m.NativeMotion, v => { m.NativeMotion = v; Changed(); })), 32),
-            Divider(14), Setting("Motion calibration", "Correct drift with the Deck resting on a flat surface.", Btn("Calibrate", Calibrate, "target")));
-        var result = Stack(Columns(Pad(true), Pad(false)));
-        if (Profile.Virtual && !Profile.Touchpad)
-            result.Children.Add(Card(Option("Ignore stray pad touches", "Automatic pads keep their click bindings. Disable to add left D-pad and right stick motion, or choose an explicit behavior above.",
-                Profile.GuardPadTouches, on => { Profile.GuardPadTouches = on; Changed(true); })).MarginOf(0, 16));
-        result.Children.Add(Card(card).MarginOf(0, 16));
+                Setting("Native PS motion", "Send sensor data to PS4 and PS5 games.", Switch("Native PlayStation motion", m.NativeMotion, v => { m.NativeMotion = v; Changed(); }))),
+            Divider(14), Setting("Motion calibration", "Correct drift with the Deck resting on a flat surface.", Btn("Calibrate", Calibrate))), angle);
+        var stray = Profile.Virtual && !Profile.Touchpad
+            ? Section(null, Option("Ignore stray pad touches", "Automatic pads keep their click bindings. Disable to add left D-pad and right stick motion, or choose an explicit behavior above.",
+                Profile.GuardPadTouches, on => { Profile.GuardPadTouches = on; Changed(true); })) : null;
         _render = live =>
         {
             foreach (var meter in meters) meter(live.Raw);
             angle.Text = $"{_config.ActiveZero.Apply(live.Raw).Gyro.Length():F1} °/s";
         };
-        return result;
+        return Sections(Columns(Pad(true), Pad(false)), stray, gyro);
     }
 }

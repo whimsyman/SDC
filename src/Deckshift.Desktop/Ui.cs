@@ -7,30 +7,26 @@ namespace Deckshift.Desktop;
 
 public static partial class Ui
 {
-    public static void LoadTheme(bool manager)
-    {
-        var resources = Application.Current.Resources;
-        resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Deckshift.Desktop;component/Theme.xaml", UriKind.Relative) });
-        if (manager)
-        {
-            resources["Accent"] = Paint("#B3A5FF");
-            resources["Ink"] = Paint("#19142B");
-            resources["Tint"] = Paint("#2A2544");
-        }
-    }
+    // Both apps and the quick settings menu use the same theme.
+    public static void LoadTheme() => Application.Current.Resources.MergedDictionaries.Add(
+        new ResourceDictionary { Source = new Uri("/Deckshift.Desktop;component/Theme.xaml", UriKind.Relative) });
 
-    public static SolidColorBrush Paint(string hex)
+    public static Brush ColorOf(string name) => (Brush)Application.Current.FindResource(name);
+    public static Brush Faded(string name, double opacity)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        brush.Freeze();
+        var brush = ColorOf(name).Clone();
+        brush.Opacity = opacity; brush.Freeze();
         return brush;
     }
-    public static Brush ColorOf(string name) => (Brush)Application.Current.FindResource(name);
+    public static CornerRadius Corner => (CornerRadius)Application.Current.FindResource("Corner");
+    public static CornerRadius DialogCorner => (CornerRadius)Application.Current.FindResource("DialogCorner");
+    private static double Gap(string name) => (double)Application.Current.FindResource(name);
     public static Brush Accent => ColorOf("Accent");
     public static Brush Mid => ColorOf("Mid");
     public static Brush Low => ColorOf("Low");
     public static Brush High => ColorOf("High");
     public static Brush Line => ColorOf("Line");
+    public static Brush Ink => ColorOf("Ink");
     public static Brush Gold => ColorOf("Gold");
     public static Brush Danger => ColorOf("Danger");
     public static Brush Clear => Brushes.Transparent;
@@ -56,7 +52,10 @@ public static partial class Ui
         FontWeight = FontWeights.SemiBold, Foreground = High, TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center
     };
+    public static TextBlock PageTitle(string value) => Head(value, 28);
     public static TextBlock Note(string value, double size = 13) => Text(value, size, Mid, false, true);
+    // A state in words, such as Connected. The colour only backs up what the words say.
+    public static TextBlock Status(string value, string tone) => Text(value, 14, ColorOf(tone), true);
 
     public static StackPanel Stack(params UIElement[] elements)
     {
@@ -70,11 +69,11 @@ public static partial class Ui
         box.Orientation = Orientation.Horizontal; box.VerticalAlignment = VerticalAlignment.Center;
         return box;
     }
-    public static Grid Columns(UIElement left, UIElement right, double between = 16, double ratio = 1)
+    public static Grid Columns(UIElement left, UIElement right, double? between = null, double ratio = 1)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(between) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(between ?? Gap("ColumnGap")) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.Children.Add(left); Grid.SetColumn(right, 2); grid.Children.Add(right);
         return grid;
@@ -87,24 +86,79 @@ public static partial class Ui
         grid.Children.Add(center);
         return grid;
     }
-    public static Border Box(UIElement child, Brush? background = null, double radius = 12, double padding = 0, Brush? stroke = null) =>
+    public static Border Box(UIElement child, Brush background, CornerRadius radius = default, double padding = 0, Brush? stroke = null) =>
         new()
         {
-            Background = background ?? ColorOf("Panel"), Child = child, Padding = new Thickness(padding),
-            CornerRadius = new CornerRadius(radius), BorderBrush = stroke, BorderThickness = new Thickness(stroke == null ? 0 : 1)
+            Background = background, Child = child, Padding = new Thickness(padding),
+            CornerRadius = radius, BorderBrush = stroke, BorderThickness = new Thickness(stroke == null ? 0 : 1)
         };
-    public static Border Card(UIElement child, double padding = 20) => Box(child, null, 13, padding, Line);
-    public static Border Divider(double margin = 12) =>
-        new() { Background = Line, Height = 1, Margin = new Thickness(0, margin, 0, margin) };
+    public static Border Divider(double? margin = null)
+    {
+        double gap = margin ?? Gap("RowGap");
+        return new() { Background = Line, Height = 1, Margin = new Thickness(0, gap, 0, gap) };
+    }
 
-    public static Button Btn(string label, Action action, string? icon = null, bool primary = false, bool ghost = false)
+    // Settings, one under the other with a thin line between them.
+    public static StackPanel Rows(params UIElement[] rows)
+    {
+        var box = new StackPanel();
+        foreach (var row in rows)
+        {
+            if (box.Children.Count > 0) box.Children.Add(Divider());
+            box.Children.Add(row);
+        }
+        return box;
+    }
+    // One part of a page. A line across the top and space around it do the job a box would.
+    public static Border Section(string? title, UIElement body, UIElement? right = null)
+    {
+        // One height for the headings, so columns side by side stay level when only one has a link.
+        DockPanel Heading() { var row = Sides(Head(title!, 17), right).MarginOf(0, 0, 0, 9); row.MinHeight = 28; return row; }
+        var content = title == null ? body : Stack(Heading(), body);
+        return new() { BorderBrush = Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 14, 0, 0), Child = content };
+    }
+    public static StackPanel Sections(params FrameworkElement?[] sections)
+    {
+        var box = new StackPanel();
+        foreach (var section in sections.OfType<FrameworkElement>())
+        {
+            if (box.Children.Count > 0) section.Margin = new Thickness(0, Gap("SectionGap"), 0, 0);
+            box.Children.Add(section);
+        }
+        return box;
+    }
+
+    public static Button Btn(string label, Action action, bool primary = false, bool ghost = false, string? icon = null)
     {
         var button = new Button { Foreground = High }.Named(label);
-        if (primary) { button.Background = Accent; button.Foreground = ColorOf("Ink"); button.BorderBrush = Accent; }
-        if (ghost) { button.Background = Clear; button.Foreground = Mid; button.BorderBrush = Clear; }
+        if (primary) { button.Background = Accent; button.Foreground = Ink; }
+        if (ghost) { button.Background = Clear; button.Foreground = Mid; }
         if (icon == null) button.Content = label;
         else button.Content = Row(Icon(icon, 17, button.Foreground, icon == "pause" ? 2.6 : 1.9).MarginOf(0, 0, 9), Inherit(label));
         button.Click += (_, _) => action();
+        return button;
+    }
+
+    // A small action beside a heading.
+    public static Button TextLink(string label, Action action)
+    {
+        var button = Btn(label, action, ghost: true);
+        button.Content = new TextBlock { Text = label, TextDecorations = TextDecorations.Underline };
+        button.Foreground = High; button.FontWeight = FontWeights.Normal; button.FontSize = 13;
+        button.MinHeight = 28; button.Padding = new Thickness(5, 3, 1, 3);
+        return button;
+    }
+
+    // One line of a list to pick from. The current one has a tick.
+    public static Button Choice(string title, string? detail, bool selected, Action action)
+    {
+        var button = Btn(title, action, ghost: true);
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.MinHeight = 43; button.Padding = Space(12, 8);
+        if (selected) button.Background = ColorOf("Raised");
+        var name = Text(title, 15, High, detail != null);
+        button.Content = Sides(detail == null ? name : Stack(name, Note(detail).MarginOf(0, 3)),
+            selected ? Icon("check", 17, High).MarginOf(12) : null);
         return button;
     }
 
@@ -121,35 +175,14 @@ public static partial class Ui
         return btn;
     }
 
-    public static Border Badge(string text, string tone, bool dot = true)
-    {
-        var ink = ColorOf(tone);
-        var background = ink.Clone();
-        background.Opacity = .11;
-        var content = Row(Text(text, 12.5, ink, true));
-        if (dot) content.Children.Insert(0, new Ellipse { Fill = ink, Width = 7, Height = 7 }.MarginOf(0, 1, 7));
-        var badge = Box(content, background, 14);
-        badge.Padding = Space(11, 5);
-        badge.VerticalAlignment = VerticalAlignment.Center; badge.HorizontalAlignment = HorizontalAlignment.Left;
-        return badge;
-    }
-
-    public static Border Tile(string icon, double size = 38, Brush? brush = null)
-    {
-        var box = Box(Icon(icon, size * .54, brush ?? Accent), ColorOf("Tint"), 9);
-        box.Width = box.Height = size;
-        box.VerticalAlignment = VerticalAlignment.Center;
-        return box;
-    }
-
-    public static DockPanel Setting(string title, string? hint, FrameworkElement action, string? icon = null)
+    public static DockPanel Setting(string title, string? hint, FrameworkElement action, Brush? ink = null)
     {
         action.VerticalAlignment = VerticalAlignment.Center;
-        action.Margin = new Thickness(14, 0, 0, 0);
-        var label = Stack(Text(title, 15, High, true));
+        action.Margin = new Thickness(18, 0, 0, 0);
+        var label = Stack(Text(title, 15, ink));
         if (!string.IsNullOrWhiteSpace(hint)) label.Children.Add(Note(hint).MarginOf(0, 3));
         label.VerticalAlignment = VerticalAlignment.Center;
-        return Sides(label, action, icon == null ? null : Tile(icon).MarginOf(0, 0, 14));
+        return Sides(label, action);
     }
 
     public static CheckBox Switch(string name, bool enabled, Action<bool> changed)
@@ -163,35 +196,32 @@ public static partial class Ui
         string unit = "%", Func<int, string>? format = null)
     {
         string Format(int i) => format?.Invoke(i) ?? i + unit;
-        var number = Text(Format(value), 14, Accent, true);
+        var number = Text(Format(value), 14, High, true);
         var slider = new Slider { Minimum = lo, Maximum = hi, Value = value, SmallChange = 1, LargeChange = 5 }.Named(label);
         slider.ValueChanged += (_, args) => { int n = (int)Math.Round(args.NewValue); number.Text = Format(n); change(n); };
         return Stack(Sides(Text(label, 14, Mid), number), slider);
     }
 
-    public static Grid Segments<T>(IEnumerable<(T Value, string Label)> items, T selected, Action<T> choose, double minHeight = 36)
+    public static Border Segments<T>(IEnumerable<(T Value, string Label)> items, T selected, Action<T> choose, double minHeight = 38)
     {
-        var root = new Grid();
         var grid = new UniformGrid { Rows = 1 };
         foreach (var (value, label) in items)
         {
             bool active = EqualityComparer<T>.Default.Equals(value, selected);
             var btn = Btn(label, () => choose(value), ghost: true);
-            btn.Foreground = active ? Accent : Mid; btn.Background = active ? ColorOf("Tint") : Clear;
-            btn.Padding = Space(9, 5); btn.MinHeight = minHeight;
-            btn.BorderBrush = active ? new SolidColorBrush(((SolidColorBrush)Accent).Color) { Opacity = .27 } : Clear;
+            if (active) { btn.Foreground = Ink; btn.Background = ColorOf("Picked"); }
+            btn.Padding = Space(6, 5); btn.MinWidth = 62; btn.MinHeight = minHeight;
             grid.Children.Add(btn);
         }
-        root.Children.Add(Box(grid, Paint("#0F131B"), 10, 3, Line));
-        return root;
+        return Box(grid, ColorOf("Field"), Corner);
     }
 
-    public static Button Pick(string heading, string value, Action<Button> choose, string? icon = null, double width = 182)
+    public static Button Pick(string heading, string value, Action<Button> choose, double width = 182)
     {
         var btn = new Button { HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = Space(12, 8) }
             .Named(heading + " · " + value);
         if (width > 0) btn.Width = width;
-        btn.Content = Sides(Inherit(value), Icon("down", 15, Mid).MarginOf(9), icon == null ? null : Icon(icon, 18, Mid).MarginOf(0, 0, 10));
+        btn.Content = Sides(Inherit(value), Icon("down", 15, Mid).MarginOf(9));
         btn.Click += (_, _) => choose(btn);
         return btn;
     }

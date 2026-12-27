@@ -33,64 +33,64 @@ internal sealed partial class ManagerWindow
         var model = _state.Target;
         var packages = DriverCatalog.For(model, MachineInfo.IsWindows11);
         var local = _state.IsDeck;
-        var actions = Row(Btn("Valve guide", () => Try(() => Suite.Open(DriverCatalog.ValveInfo)), "out", ghost:true));
+        var actions = Row(Btn("Valve guide", () => Try(() => Suite.Open(DriverCatalog.ValveInfo)), ghost:true));
         if (local)
         {
             if (_state.Preview) _versions ??= new();
             if (_versions == null && !_scanFailed) Scan();
             actions.Children.Add(Glyph("refresh", "Scan installed drivers", () => { _versions = null; Scan(); RefreshPage(); }));
         }
-        actions.Children.Add(Btn("Download all", () => Download(packages), "download", !local).MarginOf(7));
+        actions.Children.Add(Btn("Download all", () => Download(packages), !local).MarginOf(7));
         if (local)
         {
             var targets = _versions == null ? [] : packages.Where(p => NeedsUpdate(p, _versions)).ToArray();
             var setup = Btn(_scanning ? "Scanning…" : _scanFailed ? "Scan failed" : targets.Length == 0 ? "Up to date" : $"Install ({targets.Length})",
-                () => Review(targets), "driver", true).MarginOf(9);
+                () => Review(targets), true).MarginOf(9);
             setup.IsEnabled = targets.Length != 0 && !_scanning && !_scanFailed;
             actions.Children.Add(setup);
         }
-        Header(Head("Deck drivers", 29), actions);
+        Header(PageTitle("Deck drivers"), actions);
         var select = Segments(new[] { (DeckModel.Lcd, "LCD"), (DeckModel.Oled, "OLED") }, model, v =>
         {
             if (local) return;
             _state.Settings.PreferredModel = v; _state.Changed(); RefreshPage();
         });
         select.Width = 186;
-        var heading = Card(Stack(
-            Setting(local ? MachineInfo.ModelName(model) + "  ·  " + MachineInfo.Os : "Prepare a USB drive",
+        var heading = Stack(
+            Setting(local ? MachineInfo.ModelName(model) + ", " + MachineInfo.Os : "Prepare a USB drive",
                 local ? "Detected hardware. Install missing or older drivers, or choose a single package." :
                     "Choose the target Deck and save the packages to a folder. Installation requires matching hardware.",
-                local ? Btn("Use folder", PickFolder, "folder") : select, "screen"),
-            Divider(11),
-            Sides(Text(_driverFolder ?? $"Valve for Windows   ·   {packages.Length} packages   ·   {PackageSize(packages.Sum(p => p.Size))}",13,Mid),
-                _driverFolder != null ? Glyph("x","Reset folder", () => { _driverFolder = null; RefreshPage(); }) : null,
-                Ui.Icon("folder", 16, Mid).MarginOf(0,0,9))), 14);
+                local ? Btn("Use folder", PickFolder) : select),
+            Sides(Text(_driverFolder ?? $"{packages.Length} Windows packages from Valve, {PackageSize(packages.Sum(p => p.Size))}",13,Mid),
+                _driverFolder != null ? Glyph("x","Reset folder", () => { _driverFolder = null; RefreshPage(); }) : null).MarginOf(0, 8));
         heading.ToolTip = _driverFolder;
         var list = new StackPanel();
         foreach (var p in packages)
         {
             if (list.Children.Count > 0) list.Children.Add(Divider(model == DeckModel.Oled ? 5 : 9));
-            var desc = "v" + p.Version + "    ·    " + PackageSize(p.Size);
+            var desc = "v" + p.Version + ", " + PackageSize(p.Size);
             var action = Row();
             if (local)
             {
                 bool present = _versions?.ContainsKey(p.Id) == true;
                 string status = _scanning ? "Checking" : _scanFailed ? "Unknown" : !present ? "Not detected" : NeedsUpdate(p, _versions!) ? "Update" : "Installed";
-                var badge = Badge(status, status == "Installed" ? "Mint" : "Gold");
-                if (present) badge.ToolTip = "Detected v" + _versions![p.Id];
-                action.Children.Add(badge.MarginOf(0,0,13));
-                action.Children.Add(Btn(status == "Installed" ? "Reinstall" : "Install", () => Review([p])));
+                var state = Status(status, status switch { "Installed" => "Accent", "Checking" => "Mid", _ => "Gold" });
+                if (present) state.ToolTip = "Detected v" + _versions![p.Id];
+                action.Children.Add(state.MarginOf(0,0,16));
+                var install = Btn(status == "Installed" ? "Reinstall" : "Install", () => Review([p]));
+                install.MinWidth = 92;
+                action.Children.Add(install);
             }
-            else action.Children.Add(Btn("Download", () => Download([p]), "download", ghost:true));
-            var row = Setting(p.Name, desc, action, p.Symbol);
+            else action.Children.Add(Btn("Download", () => Download([p])));
+            var row = Setting(p.Name, desc, action);
             row.ToolTip = p.FileName;
             list.Children.Add(row);
         }
         var content = Stack(heading);
         if (model == DeckModel.Oled)
-            content.Children.Add(Sides(Text(OledInfo, 13, Gold, false, true), null, Ui.Icon("info", 17, Gold).MarginOf(0,0,9)).MarginOf(4, 13, 4));
-        content.Children.Add(Card(list, 14).MarginOf(0,14));
-        if (local) content.Children.Add(Note("Versions are estimated from active Windows devices. Review the device list after restarting.").MarginOf(2, 10));
+            content.Children.Add(Text(OledInfo, 13, Gold, false, true).MarginOf(0, 12));
+        content.Children.Add(Section(null, list).MarginOf(0, 16));
+        if (local) content.Children.Add(Note("Versions are estimated from active Windows devices. Review the device list after restarting.").MarginOf(0, 14));
         return content;
     }
 
@@ -176,7 +176,7 @@ internal sealed partial class ManagerWindow
         RefreshPage();
         var buttons = Row(Btn("Done", Dismiss, primary:true));
         if (folder != null && Directory.Exists(folder))
-            buttons.Children.Add(Btn("Open folder", () => Try(() => Suite.Open(folder)), "folder").MarginOf(10));
+            buttons.Children.Add(Btn("Open folder", () => Try(() => Suite.Open(folder))).MarginOf(10));
         Sheet(result, Stack(Note(message, 14), buttons.MarginOf(0, 20)));
         if (!IsVisible) Reveal();
     }
@@ -193,12 +193,12 @@ internal sealed partial class ManagerWindow
                 token.ThrowIfCancellationRequested();
                 int idx = downloaded.Count;
                 long offset = done;
-                view.Label.Text = $"Checking {item.Name}  ·  {idx+1} of {items.Length}";
+                view.Label.Text = $"Checking {item.Name}, {idx+1} of {items.Length}";
                 var progress = new Progress<long>(bytes =>
                 {
                     if (token.IsCancellationRequested || downloaded.Count != idx) return;
                     view.Bar.Value = 100d * (offset + bytes) / total;
-                    view.Detail.Text = PackageSize(offset+bytes) + "  /  " + PackageSize(total) + "   ·   Verifying SHA-256";
+                    view.Detail.Text = PackageSize(offset+bytes) + " of " + PackageSize(total) + ", verifying SHA-256";
                 });
                 var path = await DriverFiles.GetAsync(item, folder, progress, token);
                 done += item.Size;
@@ -248,32 +248,32 @@ internal sealed partial class ManagerWindow
     private FrameworkElement Controllers()
     {
         var probe = DriverProbe.Detect();
-        Header(Head("Gamepad drivers", 29), Btn("Refresh", RefreshPage, "refresh"));
+        Header(PageTitle("Gamepad drivers"), Btn("Refresh", RefreshPage));
         FrameworkElement Driver(Installer installer, string title, bool installed, string desc, string version, string link, string message)
         {
-            var action = installed ? Btn("View release", () => Try(() => Suite.Open(link)), "out") :
-                Btn("Set up", () => Launch(installer, message), "download", installer == Installer.UsbIp);
-            return Card(Stack(Sides(Row(Head(title), Badge(installed ? "Detected" : "Not detected", installed ? "Mint" : "Mid").MarginOf(12)),
-                null, Tile("game").MarginOf(0,0,13)), Note(desc,14).MarginOf(0,12), Divider(14),
-                Sides(Row(Text(version, 14, High,true), Text("   ·   " + PackageSize(installer.Size), 13, Mid)), action)));
+            var action = installed ? Btn("View release", () => Try(() => Suite.Open(link))) :
+                Btn("Set up", () => Launch(installer, message), installer == Installer.UsbIp);
+            return Section(title, Stack(Note(desc, 14),
+                Sides(Row(Text(version), Text(PackageSize(installer.Size), 14, Mid).MarginOf(14)), action).MarginOf(0, 12)),
+                Status(installed ? "Detected" : "Not detected", installed ? "Accent" : "Mid"));
         }
-        return Stack(
+        return Sections(
             Driver(Installer.UsbIp, "Xbox 360, PS2, PS3, PS4 & PS5", probe.UsbIp,
                 "Choose this for all five gamepads. Keep the default install folder for PS2 and PS3 DirectInput. Individual games decide which devices and features they support.",
-                "USB/IP for Windows  0.9.8.1", "https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1",
+                "USB/IP for Windows 0.9.8.1", "https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1",
                 "Install the signed USB/IP virtual USB driver for VIIPER. This requires administrator approval. Review the publisher and prompts. Stop if asked to enable test signing, trust a test certificate or turn off Windows security. Restart if prompted."),
             Driver(Installer.Vigem, "Xbox 360 & PS4", probe.ViGEm,
                 "Optional legacy support. The ViGEmBus project is retired. SDC can reuse it for Xbox and PS4 if you already have it. PS2, PS3 and PS5 require USB/IP.",
-                "ViGEmBus  1.22.0", "https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0",
-                "ViGEmBus is retired. This older virtual bus only supports Xbox and PS4. Review the Windows prompts. USB/IP alone is sufficient for all five SDC modes.").MarginOf(0, 16),
-            Card(Stack(Setting("Windows game controllers", "Check for a virtual gamepad with SDC running.", Btn("Open", () => Try(() => Suite.Open("joy.cpl")), "out"), "target"),
-                Divider(), Setting("Steam Input", "To avoid double input, use one mapper per game. SDC can hand off to Steam.", Btn("Open SDC", () => Try(() => Suite.Request(Signal.ShowController)), "game"), "game"))).MarginOf(0,16));
+                "ViGEmBus 1.22.0", "https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0",
+                "ViGEmBus is retired. This older virtual bus only supports Xbox and PS4. Review the Windows prompts. USB/IP alone is sufficient for all five SDC modes."),
+            Section(null, Rows(Setting("Windows game controllers", "Check for a virtual gamepad with SDC running.", Btn("Open", () => Try(() => Suite.Open("joy.cpl")))),
+                Setting("Steam Input", "To avoid double input, use one mapper per game. SDC can hand off to Steam.", Btn("Open SDC", () => Try(() => Suite.Request(Signal.ShowController)))))));
     }
 
     private FrameworkElement Fans()
     {
         string? executable = Cooling.FanApp;
-        Header(Head("Cooling",29), Btn("Fan guide", () => Try(() => Suite.Open("https://github.com/ayufan/steam-deck-tools/blob/main/docs/fan-control.md")), "out"));
+        Header(PageTitle("Cooling"), Btn("Fan guide", () => Try(() => Suite.Open("https://github.com/ayufan/steam-deck-tools/blob/main/docs/fan-control.md"))));
         var temp = Head("—",27);
         var rpm = Head("—",27);
         var status = Text("",14,Accent,true);
@@ -293,7 +293,7 @@ internal sealed partial class ManagerWindow
             });
             select.MinWidth = 98;
             modes.Add(mode,select);
-            list.Children.Add(Setting(ManagerState.FanName(mode),hint,select,mode == FanMode.Firmware ? "chip" : mode == FanMode.Maximum ? "speed" : "fan"));
+            list.Children.Add(Setting(ManagerState.FanName(mode),hint,select));
         }
         Mode(FanMode.Firmware, "Let the Deck manage its own cooling. Recommended.");
         Mode(FanMode.SteamOS, "Use the Steam Deck Tools temperature curve.");
@@ -302,7 +302,7 @@ internal sealed partial class ManagerWindow
         {
             if (executable != null) Try(() => Suite.Open(executable));
             else Launch(Installer.Fan, FanRisk + "\n\nThis downloads the full Steam Deck Tools 0.7.4 suite. It depends on the older .NET 6 Desktop Runtime. Leave its startup option off to avoid a second mapper. Open only Fan Control. You can enable its own startup from its tray menu.");
-        },executable != null ? "out" : "download");
+        });
         launch.IsEnabled = _state.IsDeck;
         _update = s =>
         {
@@ -319,15 +319,15 @@ internal sealed partial class ManagerWindow
                 button.IsEnabled = _state.IsDeck && !_state.FanPending && Cooling.CanRequest(s.Fan, mode);
                 button.Content = on ? "Current" : "Apply";
                 button.Foreground = on ? Accent : High;
-                button.Background = on ? ColorOf("Tint") : ColorOf("Raised");
+                button.Background = on ? Clear : ColorOf("Raised");
+                if (on) button.Opacity = 1; else button.ClearValue(OpacityProperty);
             }
         };
-        return Stack(
-            Columns(Card(Sides(Stack(Text("CPU temperature",14,Mid),temp),null,Tile("pulse",46).MarginOf(0,0,15))),
-                Card(Sides(Stack(Text("Fan speed",14,Mid),rpm),null,Tile("fan",46).MarginOf(0,0,15)))),
-            Note("Sensor values appear when reported by a running Libre Hardware Monitor WMI provider.").MarginOf(3,9),
-            Card(Stack(Sides(Head("Fan mode"), status),Divider(14), list)).MarginOf(0,16),
-            Card(Stack(Sides(Stack(Head("Steam Deck Tools",17), info.MarginOf(0,3)), launch.MarginOf(10)),
-                Divider(14), Sides(Text(FanRisk,13,Gold,false,true),null,Ui.Icon("warning",18,Gold).MarginOf(0,0,12)))).MarginOf(0,16));
+        return Sections(
+            Stack(Columns(Stack(Text("CPU temperature",14,Mid), temp), Stack(Text("Fan speed",14,Mid), rpm)),
+                Note("Sensor values appear when reported by a running Libre Hardware Monitor WMI provider.").MarginOf(0,8)),
+            Section("Fan mode", list, status),
+            Section(null, Stack(Sides(Stack(Head("Steam Deck Tools",17), info.MarginOf(0,3)), launch.MarginOf(18)),
+                Sides(Text(FanRisk,14,Gold,false,true),null,Ui.Icon("warning",18,Gold).MarginOf(0,0,12)).MarginOf(0,14))));
     }
 }

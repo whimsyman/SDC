@@ -15,7 +15,7 @@ internal sealed partial class ManagerWindow : Shell
     public ManagerWindow(Action exit, bool preview = false) : this(exit, new ManagerState(preview)) { }
 
     internal ManagerWindow(Action exit, ManagerState state)
-        : base("Deck Manager", "Windows tools", "DeckManager;component/Assets/DeckManager.ico", () => state.Settings.CloseToTray, exit)
+        : base("Deck Manager", "Drivers and overlay", "DeckManager;component/Assets/DeckManager.ico", () => state.Settings.CloseToTray, exit)
     {
         _state = state; _exit = exit;
         _hud = new MiniStats(state);
@@ -85,39 +85,37 @@ internal sealed partial class ManagerWindow : Shell
 
     private FrameworkElement Settings()
     {
-        return Stack(UpdateCard().MarginOf(0, 0, 0, 16), Card(Stack(
-            Head("Startup & background"), Divider(14),
+        return Sections(UpdateSection(), Section("Startup & background", Rows(
             Setting("Launch Deck Manager at sign-in", "Run quietly in the tray for the overlay shortcut.",
                 Switch("Launch Deck Manager at sign-in", Suite.StartsAtLogin(Suite.Manager), v => { Try(() => Suite.StartAtLogin(Suite.Manager, v)); RefreshPage(); })),
-            Divider(), Setting("Launch SDC at sign-in", "Receive input from the Deck’s ••• button.",
+            Setting("Launch SDC at sign-in", "Receive input from the Deck’s ••• button.",
                 Switch("Launch SDC at sign-in", Suite.StartsAtLogin(Suite.Controller), v => { Try(() => Suite.StartAtLogin(Suite.Controller, v)); RefreshPage(); })),
-            Divider(), Setting("Close to tray", "Keep quick settings available after you close the window.",
+            Setting("Close to tray", "Keep quick settings available after you close the window.",
                 Switch("Close to tray", _state.Settings.CloseToTray, v => { _state.Settings.CloseToTray = v; _state.Changed(); })))),
-            Card(Stack(Head("Windows settings"), Divider(14),
+            Section("Windows settings", Rows(
                 Setting("Sound", "Choose speakers, headset or microphone.", SettingsButton("ms-settings:sound")),
-                Divider(), Setting("Display", "Resolution, orientation, scaling and refresh rate.", SettingsButton("ms-settings:display")),
-                Divider(), Setting("Power & battery", "Configure Windows battery and sleep options.", SettingsButton("ms-settings:powersleep")),
-                Divider(), Setting("Bluetooth", "Pair headphones, a keyboard or a mouse.", SettingsButton("ms-settings:bluetooth")),
-                Divider(), Setting("Windows Update", "Check Windows for additional device drivers.", SettingsButton("ms-settings:windowsupdate")))).MarginOf(0, 16),
-            ReportsCard().MarginOf(0, 0, 0, 16),
-            Card(Setting("Deck Manager " + ReleaseVersion.Current, "Profiles, driver cache and local logs.",
-                Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
-                Btn("Exit", _exit, "exit", ghost:true).MarginOf(8)))).MarginOf(0,16));
+                Setting("Display", "Resolution, orientation, scaling and refresh rate.", SettingsButton("ms-settings:display")),
+                Setting("Power & battery", "Configure Windows battery and sleep options.", SettingsButton("ms-settings:powersleep")),
+                Setting("Bluetooth", "Pair headphones, a keyboard or a mouse.", SettingsButton("ms-settings:bluetooth")),
+                Setting("Windows Update", "Check Windows for additional device drivers.", SettingsButton("ms-settings:windowsupdate")))),
+            ReportsSection(),
+            Section(null, Setting("Deck Manager " + ReleaseVersion.Current, "Profiles, driver cache and local logs.",
+                Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); })),
+                Btn("Exit", _exit, ghost:true).MarginOf(8)))));
     }
 
-    private Button SettingsButton(string uri) => Btn("Open", () => Try(() => Suite.Open(uri)), "out");
+    private Button SettingsButton(string uri) => Btn("Open", () => Try(() => Suite.Open(uri)));
 
     private FrameworkElement OverlaySettings()
     {
         var prefs = _state.Settings;
-        Header(Head("Overlay", 29), Btn("Open quick settings", () => Try(() => Panel.Toggle(true)), "panel", true));
+        Header(PageTitle("Overlay"), Btn("Open quick settings", () => Try(() => Panel.Toggle(true)), true));
         var mode = Segments(new[] { (OverlayMode.Automatic, "Quick settings"), (OverlayMode.XboxGameBar, "Xbox Game Bar") },
-            prefs.OverlayMode, value => { prefs.OverlayMode = value; _state.Changed(); RefreshPage(); }, 38);
-        var fullscreen = Card(Stack(Sides(Head("Fullscreen games"), Badge("••• shortcut", "Mint", false)),
-            mode.MarginOf(0, 14),
+            prefs.OverlayMode, value => { prefs.OverlayMode = value; _state.Changed(); RefreshPage(); });
+        var fullscreen = Section("What the ••• button opens", Stack(mode,
             Note(prefs.OverlayMode == OverlayMode.XboxGameBar
                 ? "Open Microsoft’s overlay with ••• or the keyboard shortcut. Use Open quick settings above for Deck Manager controls."
-                : "Opens over fullscreen games at any resolution and keeps the same size. A game that owns the whole screen becomes borderless the first time, so it keeps running behind the menu. Press B to go back to it.", 14).MarginOf(0, 10), Divider(),
+                : "Opens over fullscreen games at any resolution and keeps the same size. A game that owns the whole screen becomes borderless the first time, so it keeps running behind the menu. Press B to go back to it.", 14).MarginOf(0, 12), Divider(),
             Setting("Follow the active display", "Move the panel and stats when the active monitor or resolution changes.",
                 Switch("Follow the active display", prefs.FollowDisplay, on => { prefs.FollowDisplay = on; _state.Changed(); }))));
         var key = Pick("Keyboard shortcut", OverlayHotkey.Choices[prefs.Shortcut], _ =>
@@ -126,20 +124,20 @@ internal sealed partial class ManagerWindow : Shell
                 _shortcutAvailable = _hotkey?.Register(index) ?? true;
                 prefs.Shortcut = index; _state.Changed(); RefreshPage();
             }), width: 196);
-        var panel = Card(Stack(Head("Quick settings"), Divider(14),
+        var panel = Section("Quick settings", Rows(
             Setting("Deck shortcut", "Press ••• while SDC is running. Use the D-pad or left stick, L1 and R1 for tabs, A to select and B to close.",
-                Btn("Edit in SDC", () => Try(() => Suite.Request(Signal.EditOverlay)), "game")),
-            Divider(), Setting("Keyboard shortcut", _shortcutAvailable ? "Works when the main window is hidden." : "That shortcut is already in use. Choose another.", key),
-            Divider(), Setting("Panel position", "Opens on the active display.",
+                Btn("Edit in SDC", () => Try(() => Suite.Request(Signal.EditOverlay)))),
+            Setting("Keyboard shortcut", _shortcutAvailable ? "Works when the main window is hidden." : "That shortcut is already in use. Choose another.", key),
+            Setting("Panel position", "Opens on the active display.",
                 Segments(new[] { (true,"Left"), (false,"Right") }, prefs.OnLeft, value => { prefs.OnLeft = value; _state.Changed(); RefreshPage(); })),
-            Divider(), Columns(Range("Panel opacity", prefs.Opacity, 70, 100, v => { prefs.Opacity = v; _state.Changed(); if (Panel.IsVisible) Panel.Opacity = v/100.0; }),
-                Range("Volume & brightness step", prefs.Step, 1, 10, v => { prefs.Step = v; _state.Changed(); }), 34)));
+            Columns(Range("Panel opacity", prefs.Opacity, 70, 100, v => { prefs.Opacity = v; _state.Changed(); if (Panel.IsVisible) Panel.Opacity = v/100.0; }),
+                Range("Volume & brightness step", prefs.Step, 1, 10, v => { prefs.Step = v; _state.Changed(); }))));
         string[] corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
-        return Stack(fullscreen, panel.MarginOf(0, 16), Card(Stack(Setting("Stats overlay", "Pin a click-through strip with CPU, memory and available sensors. Games in exclusive fullscreen hide it, so use borderless there.", Switch("Stats overlay", _hud.IsVisible, _ => ToggleHud())),
-            Divider(), Setting("Position", "Applies when you reopen the stats strip.",
+        return Sections(fullscreen, panel, Section(null, Rows(Setting("Stats overlay", "Pin a click-through strip with CPU, memory and available sensors. Games in exclusive fullscreen hide it, so use borderless there.", Switch("Stats overlay", _hud.IsVisible, _ => ToggleHud())),
+            Setting("Position", "Applies when you reopen the stats strip.",
             Pick("Overlay corner", corners[prefs.HudCorner], _ => Choose("Overlay corner", corners.Select((s,i) => (i,s)), prefs.HudCorner, index =>
-            { prefs.HudCorner = index; _state.Changed(); RefreshPage(); }))))).MarginOf(0, 16),
-            Card(Setting("If an overlay stays hidden", "Choose borderless in the game’s own video settings. Xbox Game Bar is a separate Microsoft overlay.",
-                Btn("Open Game Bar", () => Try(() => Suite.Open("ms-gamebar://launch/")), "out"), "info"), 17).MarginOf(0,16));
+            { prefs.HudCorner = index; _state.Changed(); RefreshPage(); }))))),
+            Section(null, Setting("If an overlay stays hidden", "Choose borderless in the game’s own video settings. Xbox Game Bar is a separate Microsoft overlay.",
+                Btn("Open Game Bar", () => Try(() => Suite.Open("ms-gamebar://launch/"))))));
     }
 }

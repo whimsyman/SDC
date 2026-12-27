@@ -16,7 +16,7 @@ public partial class App : Application
         if (e.Args.Contains("--quit")) { Suite.Send(Signal.QuitManager); Shutdown(); return; }
         if (e.Args.Contains("--self-test"))
         {
-            LoadTheme(true);
+            LoadTheme();
             _manager = new ManagerWindow(ExitApp, true);
             MainWindow = _manager;
             Dispatcher.InvokeAsync(() =>
@@ -41,7 +41,7 @@ public partial class App : Application
         }
         Responsive.Process(aboveGames: false);
         _reports = Diagnostics.Start("DeckManager");
-        LoadTheme(true);
+        LoadTheme();
         _manager = new ManagerWindow(ExitApp);
         _manager.StartReports(_reports);
         MainWindow = _manager;

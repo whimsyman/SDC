@@ -6,33 +6,36 @@ internal sealed partial class ControllerWindow
 {
     private FrameworkElement Profiles()
     {
-        Header(Head("Game profiles", 29), Row(Btn("Import", Import, "download", ghost: true).MarginOf(0, 0, 8),
-            Btn("Link game", () => LinkGameDialog(Profile), "game").MarginOf(0, 0, 8),
-            Btn("New preset", NewProfile, "plus", true)));
+        Header(PageTitle("Game profiles"), Row(Btn("Import", Import, ghost: true).MarginOf(0, 0, 8),
+            Btn("Link game", () => LinkGameDialog(Profile)).MarginOf(0, 0, 8),
+            Btn("New preset", NewProfile, true)));
         int games = _config.Profiles.Sum(p => p.Games.Count);
-        var list = Stack(Card(Stack(Setting("Switch profiles for games",
+        var switching = Section(null, Stack(Setting("Switch profiles for games",
             "Use a linked preset while a game is in front. Return to your selected preset afterward.",
-            Switch("Switch profiles for games", _config.LinkGames, on => { _config.LinkGames = on; Changed(true); }), "profiles"),
-            Divider(10),
-            Sides(Text($"{_config.Profiles.Count} presets   ·   {games} linked applications", 13, Mid),
-                Row(SmallLink("Game guides", GameGuides), SmallLink("Manage links", ManageLinks).MarginOf(13)))), 17).MarginOf(0, 0, 0, 16));
+            Switch("Switch profiles for games", _config.LinkGames, on => { _config.LinkGames = on; Changed(true); })),
+            Sides(Text($"{_config.Profiles.Count} presets, {games} linked applications", 13, Mid),
+                Row(TextLink("Game guides", GameGuides), TextLink("Manage links", ManageLinks).MarginOf(13))).MarginOf(0, 12)));
+        var list = new List<UIElement>();
         foreach (var p in _config.Profiles.OrderByDescending(p => p == Profile).ThenByDescending(p => p.Games.Count > 0))
         {
             bool selected = p == Profile;
-            var name = Head(p.Name, 17);
-            var detail = Text(Labels.Describe(p.Output) + (p.Games.Count == 0 ? "" : "  ·  " + string.Join(", ", p.Games.Take(3))) +
-                (p.Games.Count > 3 ? $"  +{p.Games.Count - 3}" : ""), 13, Mid);
-            var activate = Btn(selected ? "Selected" : "Select", () => Select(p), selected ? "check" : null, ghost: selected);
-            if (selected) { activate.Foreground = Accent; activate.Content = Row(Ui.Icon("check", 17, Accent).MarginOf(0, 0, 8), Inherit("Selected")); }
+            var name = Text(p.Name, 15, High, true);
+            var detail = Text(Labels.Describe(p.Output) + (p.Games.Count == 0 ? "" : ", linked to " + string.Join(", ", p.Games.Take(3))) +
+                (p.Games.Count > 3 ? $" and {p.Games.Count - 3} more" : ""), 13, Mid);
+            var activate = Btn(selected ? "Selected" : "Select", () => Select(p), ghost: selected);
+            if (selected) MarkSelected(activate);
             var row = Sides(Stack(name, detail.MarginOf(0, 3)).MarginOf(0, 0, 10),
-                Row(activate, Glyph("game", "Link a game to " + p.Name, () => LinkGameDialog(p)).MarginOf(8),
-                    Btn("Edit", () => ProfileDetails(p), "sliders").MarginOf(8)),
-                Tile(p.Output switch { OutputKind.KeyboardMouse => "keyboard", OutputKind.SteamInput => "out", _ => "game" }, 41).MarginOf(0, 0, 16));
-            var card = Card(row, 17);
-            if (selected) card.BorderBrush = Accent;
-            list.Children.Add(card.MarginOf(0, 0, 0, 11));
+                Row(activate, Btn("Link game", () => LinkGameDialog(p), ghost: true).Named("Link a game to " + p.Name).MarginOf(8),
+                    Btn("Edit", () => ProfileDetails(p)).MarginOf(8)));
+            list.Add(row);
         }
-        return list;
+        return Sections(switching, Section("Presets", Rows([.. list])));
+    }
+
+    private static void MarkSelected(Button button)
+    {
+        button.Background = Clear; button.Foreground = Accent;
+        button.Content = Row(Ui.Icon("check", 17, Accent).MarginOf(0, 0, 8), Inherit("Selected"));
     }
 
     private void ProfileDetails(Profile p)
@@ -49,13 +52,13 @@ internal sealed partial class ControllerWindow
         }), ghost: true);
         delete.Foreground = Danger; delete.IsEnabled = _config.Profiles.Count > 1;
         Sheet(p.Name, Stack(
-            Sides(Note(Labels.Describe(p.Output), 14), Btn("Select & configure", () => { Select(p); Navigate("home"); }, "game", true)),
+            Sides(Note(Labels.Describe(p.Output), 14), Btn("Select & configure", () => { Select(p); Navigate("home"); }, true)),
             Divider(16), Head("Linked games", 16).MarginOf(0,0,0,6), links,
-            Row(Btn("Link game", () => LinkGameDialog(p), "game"),
-                Btn("Open apps", () => RunningGames(p), "out", ghost:true).MarginOf(7)).MarginOf(0, 12),
+            Row(Btn("Link game", () => LinkGameDialog(p)),
+                Btn("Open apps", () => RunningGames(p), ghost:true).MarginOf(7)).MarginOf(0, 12),
             Divider(16),
-            Row(Btn("Rename", Rename, "rename", ghost:true), Btn("Duplicate", Duplicate, "copy", ghost:true),
-                Btn("Export", () => Try(() => Export(p)), "upload", ghost:true), delete)), 565);
+            Row(Btn("Rename", Rename, ghost:true), Btn("Duplicate", Duplicate, ghost:true),
+                Btn("Export", () => Try(() => Export(p)), ghost:true), delete)), 565);
     }
 
     private string UniqueName(string start, Profile? except = null)
@@ -125,38 +128,38 @@ internal sealed partial class ControllerWindow
         {
             Try(() => Suite.StartAtLogin(Suite.Controller, on)); RefreshPage();
         });
+        var test = Btn("Test vibration", TestVibration).MarginOf(28);
+        test.VerticalAlignment = VerticalAlignment.Center;
         var vibration = Stack(
-            Sides(Head("Feedback & shortcuts"), ProfilePicker(206)), Divider(14),
-            Columns(Range("Rumble strength", Profile.Rumble, 0, 100, v => { Profile.Rumble = v; Changed(); }),
-                Btn("Test vibration", TestVibration, "vibe"), 28, 1.9),
-            Setting("Mouse & haptics", "Tune pointer stability, button clicks and game vibration.", Btn("Tune controls", () => ShowFeel(true), "sliders")),
+            Sides(Range("Rumble strength", Profile.Rumble, 0, 100, v => { Profile.Rumble = v; Changed(); }), test), Divider(),
+            Setting("Mouse & haptics", "Tune pointer stability, button clicks and game vibration.", Btn("Tune controls", () => ShowFeel(true))),
             Divider(12),
             Setting("Steam button shortcuts", "Hold Steam with X for the keyboard, R1 for a screenshot, or the right pad and triggers for mouse controls.",
                 Switch("Steam button shortcuts", Profile.SteamShortcuts, on => { Profile.SteamShortcuts = on; Changed(); })));
-        return Stack(UpdateCard().MarginOf(0, 0, 0, 16), Card(Stack(Head("Windows"), Divider(14),
-            Setting("Input device", _config.Source.Name, Btn("Choose input", InputDialog, "game")), Divider(),
-            AutomaticSwitch(), Divider(),
-            Setting("Launch SDC at sign-in", "Start quietly in the system tray for this account.", launch), Divider(),
+        return Sections(UpdateSection(), Section("Windows", Rows(
+            Setting("Input device", _config.Source.Name, Btn("Choose input", InputDialog)),
+            AutomaticSwitch(),
+            Setting("Launch SDC at sign-in", "Start quietly in the system tray for this account.", launch),
             Setting("Close to tray", "Keep controller output running when the window closes.",
-                Switch("Close to tray", _config.CloseToTray, on => { _config.CloseToTray = on; Changed(); })), Divider(),
+                Switch("Close to tray", _config.CloseToTray, on => { _config.CloseToTray = on; Changed(); })),
             Setting("Automatic desktop controls", "Use the pointer and clicks on the Windows desktop, in browsers, launchers and other windowed apps. Fullscreen apps and linked games use your gamepad profile.",
-                Switch("Automatic desktop controls", _config.DesktopOnShell, on => { _config.DesktopOnShell = on; Changed(); })), Divider(),
+                Switch("Automatic desktop controls", _config.DesktopOnShell, on => { _config.DesktopOnShell = on; Changed(); })),
             Setting("Profile notifications", "Show a notification when SDC switches profiles.",
                 Switch("Profile notifications", _config.NotifyChanges, on => { _config.NotifyChanges = on; Changed(); })))),
-            Card(vibration).MarginOf(0, 16),
-            Card(Stack(Head("Compatibility"), Divider(14),
+            Section("Feedback & shortcuts", vibration, ProfilePicker(206)),
+            Section("Compatibility", Rows(
                 Setting("Game input", "Choose which app handles your games and check for duplicates.",
-                    Btn("Input health", () => Navigate("health"), "target")),
-                Divider(), Setting("Steam and the Deck", "Keep your SDC layout in Steam games, or let Steam use the built-in controls.", Btn("Choose", SteamAccessDialog, "game")),
-                Divider(), Setting("Virtual gamepad drivers", "Check USB/IP and ViGEmBus availability.", Btn("Driver setup", DriverDialog, "driver")),
-                Divider(), Setting("Reopen the controller", "Release outputs, reconnect the Deck and scan drivers.", Btn("Reconnect", () =>
-                { _drivers = DriverProbe.Detect(); ApplyPlan(); _host?.Reconnect(); Toast("Reconnecting…"); }, "refresh"))
-            )).MarginOf(0, 16),
-            Card(Setting("Desktop controls", "Right pad or right stick moves the pointer. R2 and right pad click select. L2 and left pad click open context menus. Swipe the left pad to scroll. Use A to select, B to close, Y for Tab and X for the keyboard.",
-                Btn("Select Desktop", () => { SwitchOutput(OutputKind.KeyboardMouse); Navigate("home"); }, "keyboard"))).MarginOf(0, 16),
-            ReportsCard().MarginOf(0, 0, 0, 16),
-            Card(Setting("SDC " + ReleaseVersion.Current, "Local profiles and diagnostic logs.",
-                Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); }), "folder"),
-                    Btn("Exit SDC", _exit, "exit", ghost:true).MarginOf(10)))).MarginOf(0, 16));
+                    Btn("Input health", () => Navigate("health"))),
+                Setting("Steam and the Deck", "Keep your SDC layout in Steam games, or let Steam use the built-in controls.", Btn("Choose", SteamAccessDialog)),
+                Setting("Virtual gamepad drivers", "Check USB/IP and ViGEmBus availability.", Btn("Driver setup", DriverDialog)),
+                Setting("Reopen the controller", "Release outputs, reconnect the Deck and scan drivers.", Btn("Reconnect", () =>
+                { _drivers = DriverProbe.Detect(); ApplyPlan(); _host?.Reconnect(); Toast("Reconnecting…"); }))
+            )),
+            Section(null, Setting("Desktop controls", "Right pad or right stick moves the pointer. R2 and right pad click select. L2 and left pad click open context menus. Swipe the left pad to scroll. Use A to select, B to close, Y for Tab and X for the keyboard.",
+                Btn("Select Desktop", () => { SwitchOutput(OutputKind.KeyboardMouse); Navigate("home"); }))),
+            ReportsSection(),
+            Section(null, Setting("SDC " + ReleaseVersion.Current, "Local profiles and diagnostic logs.",
+                Row(Btn("Open folder", () => Try(() => { Directory.CreateDirectory(Suite.DataDir); Suite.Open(Suite.DataDir); })),
+                    Btn("Exit SDC", _exit, ghost:true).MarginOf(10)))));
     }
 }

@@ -17,9 +17,9 @@ internal sealed class AxisGraph : FrameworkElement
         double r = Math.Min(ActualWidth, ActualHeight) / 2 - 6;
         if (r <= 0) return;
         Point c = new(ActualWidth/2, ActualHeight/2);
-        dc.DrawEllipse(ColorOf("Base"), new Pen(Paint("#414F61"), 1.4), c, r, r);
+        dc.DrawEllipse(ColorOf("Field"), new Pen(ColorOf("Track"), 1.4), c, r, r);
         dc.DrawEllipse(null, new Pen(Line, 1), c, r/2, r/2);
-        dc.DrawEllipse(Paint("#3F3C46"), new Pen(Gold, 1), c, r * _dead, r * _dead);
+        dc.DrawEllipse(ColorOf("Raised"), new Pen(Mid, 1), c, r * _dead, r * _dead);
         for (int i = 0; i < 32; i++)
         {
             double angle = i * Math.PI/16;

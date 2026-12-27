@@ -17,7 +17,7 @@ public partial class App : Application
         if (e.Args.Contains("--quit")) { Suite.Send(Signal.QuitController); Shutdown(); return; }
         if (e.Args.Contains("--self-test"))
         {
-            LoadTheme(false);
+            LoadTheme();
             _controller = new ControllerWindow(ExitApp, true);
             MainWindow = _controller;
             Dispatcher.InvokeAsync(() =>
@@ -48,7 +48,7 @@ public partial class App : Application
         }
         Responsive.Process(aboveGames: true);
         _reports = Diagnostics.Start("SDC");
-        LoadTheme(false);
+        LoadTheme();
         _controller = new ControllerWindow(ExitApp);
         _controller.StartReports(_reports);
         MainWindow = _controller;

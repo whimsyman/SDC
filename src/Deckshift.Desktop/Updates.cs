@@ -87,7 +87,7 @@ public abstract partial class Shell
         UpdateMessage("Checking GitHub for a newer release…");
         var progress = new Progress<int>(percent =>
         {
-            if (_checking == job) UpdateMessage(percent >= 100 ? "Verifying the download…" : $"Downloading both apps  ·  {percent}%");
+            if (_checking == job) UpdateMessage(percent >= 100 ? "Verifying the download…" : $"Downloading both apps, {percent}%");
         });
         try
         {
@@ -179,16 +179,16 @@ public abstract partial class Shell
         return true;
     }
 
-    protected FrameworkElement UpdateCard()
+    protected FrameworkElement UpdateSection()
     {
         var status = Note("");
-        var check = Btn("Check now", () => _ = CheckUpdates(true), "refresh");
-        var install = Btn("Install update", RequestInstall, "download", true);
+        var check = Btn("Check now", () => _ = CheckUpdates(true));
+        var install = Btn("Install update", RequestInstall, primary: true);
         var folder = Btn(_portable ? "Show ZIP" : "Show file", () => Try(() =>
         {
             if (Store.Last()?.Asset is { } asset) Suite.Open(Path.GetDirectoryName(Store.FileFor(asset))!);
-        }), "folder");
-        var releases = Btn("GitHub", () => Try(() => Suite.Open(ReleaseAsset.Releases)), "out", ghost: true);
+        }));
+        var releases = Btn("GitHub", () => Try(() => Suite.Open(ReleaseAsset.Releases)), ghost: true);
         void Change(Action change)
         {
             Try(change);
@@ -199,11 +199,9 @@ public abstract partial class Shell
         var auto = Switch("Download updates automatically", Store.Automatic, on => Change(() => Store.Automatic = on));
         var previews = Switch("Include prereleases", Store.Previews, on => Change(() => Store.Previews = on));
         var actions = Row(install.MarginOf(0, 0, 9), folder.MarginOf(0, 0, 9), releases);
-        var card = Card(Stack(
-            Sides(Stack(Head("App updates"), status.MarginOf(0, 4, 15)), check, Tile("download", 40).MarginOf(0, 0, 14)),
-            actions.MarginOf(0, 10), Divider(13),
+        var section = Section("App updates", Rows(Stack(status, actions.MarginOf(0, 10)),
             Setting("Download updates automatically", "Check at startup and every 30 minutes while either app runs. You choose when to install.", auto),
-            Divider(), Setting("Include prereleases", "Get preview builds as well as stable versions.", previews)));
+            Setting("Include prereleases", "Get preview builds as well as stable versions.", previews)), check);
         void Refresh()
         {
             if (_stopUpdates.IsCancellationRequested) return;
@@ -219,14 +217,14 @@ public abstract partial class Shell
             folder.Visibility = ready != null ? Visibility.Visible : Visibility.Collapsed;
             actions.Visibility = ready != null || _updateMessage != null ? Visibility.Visible : Visibility.Collapsed;
             string detail = ready != null ?
-                $"{ready.Tag} ready  ·  SHA-256 verified" + (_portable ? ". Exit both apps and extract the ZIP to a new folder." : "") :
-                last != null ? $"Up to date  ·  Checked {last.Checked.LocalDateTime:g}" :
+                $"{ready.Tag} ready, SHA-256 verified" + (_portable ? ". Exit both apps and extract the ZIP to a new folder." : "") :
+                last != null ? $"Up to date, checked {last.Checked.LocalDateTime:g}" :
                 Store.Automatic ? "Automatic downloads on" : "Manual downloads";
-            status.Text = $"v{ReleaseVersion.Current}  ·  {(_portable ? "Portable" : "Windows")}  ·  " + (_updateMessage ?? detail);
+            status.Text = $"Version {ReleaseVersion.Current}{(_portable ? " portable" : "")}. " + (_updateMessage ?? detail);
         }
-        card.Loaded += (_, _) => { _refreshUpdates = Refresh; Refresh(); };
-        card.Unloaded += (_, _) => { if (_refreshUpdates == Refresh) _refreshUpdates = null; };
+        section.Loaded += (_, _) => { _refreshUpdates = Refresh; Refresh(); };
+        section.Unloaded += (_, _) => { if (_refreshUpdates == Refresh) _refreshUpdates = null; };
         Refresh();
-        return card;
+        return section;
     }
 }

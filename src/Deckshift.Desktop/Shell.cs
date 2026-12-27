@@ -13,8 +13,8 @@ public abstract partial class Shell : Window
     private readonly Dictionary<string, (Button Button, string Label, string Symbol)> _nav = new();
     private readonly ContentControl _title = new(), _tools = new();
     private readonly ScrollViewer _scroll = Scroller(new Grid());
-    private readonly Grid _sheet = new() { Background = Paint("#BA060910"), Visibility = Visibility.Collapsed };
-    private readonly Border _toast = Box(new Grid(), Paint("#263141"), 10, 14, Paint("#46536B"));
+    private readonly Grid _sheet = new() { Background = ColorOf("Veil"), Visibility = Visibility.Collapsed };
+    private readonly Border _toast = Box(new Grid(), ColorOf("Raised"), Corner, 14, ColorOf("Track"));
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly Action _exit;
     private readonly Func<bool> _keep;
@@ -47,20 +47,20 @@ public abstract partial class Shell : Window
             CornerRadius = new CornerRadius(0), ResizeBorderThickness = new Thickness(5)
         });
         var nav = new DockPanel { Margin = new Thickness(15, 23, 15, 18) };
-        var brandIcon = new Image { Source = Icon, Width = 45, Height = 45 }.MarginOf(0, 0, 9);
+        var brandIcon = new Image { Source = Icon, Width = 38, Height = 38 }.MarginOf(0, 0, 10);
         RenderOptions.SetBitmapScalingMode(brandIcon, BitmapScalingMode.HighQuality);
         var brand = Row(brandIcon,
-            Stack(Head(appName, appName.Length > 5 ? 19 : 24), Text(tagline, 12, Mid)));
+            Stack(Head(appName, 19), Text(tagline, 12, Mid)));
         brand.Margin = new Thickness(5, 0, 0, 27);
         DockPanel.SetDock(brand, Dock.Top); nav.Children.Add(brand);
-        var bottom = Stack(SidebarFooter, Divider(13), _utilityLinks);
+        var bottom = Stack(SidebarFooter, _utilityLinks);
         DockPanel.SetDock(bottom, Dock.Bottom); nav.Children.Add(bottom);
         nav.Children.Add(_mainLinks);
-        var rail = Box(nav, ColorOf("Sidebar"), 0, 0, Line);
-        rail.BorderThickness = new Thickness(0, 0, 1, 0); rail.Width = 215;
-        var area = new DockPanel { Margin = new Thickness(30, 38, 16, 18) };
+        var rail = Box(nav, ColorOf("Sidebar"));
+        rail.Width = 215;
+        var area = new DockPanel { Margin = new Thickness(22, 38, 16, 18) };
         _title.VerticalAlignment = _tools.VerticalAlignment = VerticalAlignment.Center;
-        var top = Sides(_title, _tools).MarginOf(0, 0, 14, 19);
+        var top = Sides(_title, _tools).MarginOf(8, 0, 18, 19);
         top.MinHeight = 43;
         DockPanel.SetDock(top, Dock.Top); area.Children.Add(top); area.Children.Add(_scroll);
         _layout.Children.Add(Sides(area, null, rail));
@@ -192,15 +192,16 @@ public abstract partial class Shell : Window
         {
             var btn = item.Button;
             bool selected = page == id;
-            btn.Background = selected ? ColorOf("Tint") : Clear;
-            btn.Foreground = selected ? Accent : Mid;
+            btn.Background = selected ? ColorOf("Raised") : Clear;
+            btn.Foreground = selected ? High : Mid;
             btn.Content = Sides(Text(item.Label, 14.5, btn.Foreground, selected),
                 id == "other" ? Ui.Icon("out", 15, Low) : null, Ui.Icon(item.Symbol, 20, btn.Foreground).MarginOf(0, 0, 12));
         }
-        _title.Content = Head(_nav[page].Label, 29);
+        _title.Content = PageTitle(_nav[page].Label);
         _tools.Content = null;
         var body = BuildPage(page);
-        _scroll.Content = Box(body, Clear, 0).MarginOf(0, 0, 14, 6);
+        // The scroll area cuts off what sticks out, so leave room for the focus marker at the edges.
+        _scroll.Content = Box(body, Clear).MarginOf(8, 0, 18, 6);
         _scroll.ScrollToVerticalOffset(offset);
         if (keepIndex >= 0) Dispatcher.InvokeAsync(() =>
         {
@@ -235,7 +236,7 @@ public abstract partial class Shell : Window
     public void Toast(string message, bool warning = false)
     {
         _toastTimer.Stop();
-        _toast.Child = Sides(Text(message, 14, High, false, true), null, Ui.Icon(warning ? "warning" : "check", 19, warning ? Gold : Accent).MarginOf(0, 0, 11));
+        _toast.Child = Sides(Text(message, 14, High, false, true), null, warning ? Ui.Icon("warning", 19, Gold).MarginOf(0, 0, 11) : null);
         _toast.Visibility = Visibility.Visible; _toastTimer.Start();
     }
 
@@ -257,11 +258,11 @@ public abstract partial class Shell : Window
     {
         if (!DialogOpen) _previousFocus = Keyboard.FocusedElement as FrameworkElement;
         _sheet.Children.Clear();
-        var top = Sides(Head(title, 22), closable ? Glyph("x", "Close dialog", Dismiss) : null).MarginOf(0, 0, 0, 12);
+        var top = Sides(Head(title, 22), closable ? Glyph("x", "Close dialog", Dismiss) : null).MarginOf(4, 0, 0, 12);
         var dock = new DockPanel();
         DockPanel.SetDock(top, Dock.Top); dock.Children.Add(top);
-        dock.Children.Add(Scroller(body));
-        var dialog = Box(dock, ColorOf("Panel"), 16, 24, Paint("#394354"));
+        dock.Children.Add(Scroller(Box(body, Clear).MarginOf(4, 0, 6, 4)));
+        var dialog = Box(dock, ColorOf("Panel"), DialogCorner, 20, ColorOf("Track"));
         dialog.MaxWidth = width;
         dialog.Margin = new Thickness(30, 44, 30, 38);
         dialog.VerticalAlignment = VerticalAlignment.Center;
@@ -295,12 +296,8 @@ public abstract partial class Shell : Window
             foreach (var (value, label) in values)
             {
                 if (!label.Contains(match.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
-                var btn = Btn(label, () => { Dismiss(); Try(() => changed(value)); }, ghost: true);
-                btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                btn.Content = Sides(Text(label, 14, High), EqualityComparer<T>.Default.Equals(value, selected) ? Ui.Icon("check", 17, Accent) : null);
-                btn.MinHeight = 43;
-                if (EqualityComparer<T>.Default.Equals(value, selected)) btn.Background = ColorOf("Tint");
-                list.Children.Add(btn);
+                list.Children.Add(Choice(label, null, EqualityComparer<T>.Default.Equals(value, selected),
+                    () => { Dismiss(); Try(() => changed(value)); }));
             }
             if (list.Children.Count == 0) list.Children.Add(Note("No matching actions.").MarginOf(0, 16));
         }

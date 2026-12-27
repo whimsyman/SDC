@@ -6,17 +6,15 @@ namespace Deckshift.Controls;
 // example rather than a device reading. It updates only when a tuning slider changes.
 internal sealed class PointerPreview(PointerSettings options) : FrameworkElement
 {
-    public static readonly Brush RawInk = Paint("#83A4D5");
-    private static readonly Brush GridInk = Paint("#26303E");
+    public static Brush RawInk => Low;
     private readonly Profile _desktop = Profile.Desktop();
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
         if (w < 40 || h < 24) return;
-        dc.DrawRoundedRectangle(Paint("#0F151F"), new Pen(Line, 1), new Rect(0, 0, w, h), 10, 10);
-        for (double x = 11; x < w - 6; x += 13)
-            for (double y = 10; y < h - 4; y += 13) dc.DrawEllipse(GridInk, null, new Point(x, y), 1, 1);
+        double corner = Corner.TopLeft;
+        dc.DrawRoundedRectangle(ColorOf("Field"), null, new Rect(0, 0, w, h), corner, corner);
         const int count = 136;
         var raw = new Point[count];
         var filtered = new Point[count];
@@ -37,26 +35,19 @@ internal sealed class PointerPreview(PointerSettings options) : FrameworkElement
             raw[i] = new Point(x, h - 16 - sample * 670 * scale);
             filtered[i] = new Point(x, Math.Clamp(h - 16 - moved * scale, 6, h - 6));
         }
-        void Plot(Point[] points, Brush brush, double thickness, bool fill)
+        void Plot(Point[] points, Brush brush, double thickness)
         {
             var line = new StreamGeometry();
             using (var ctx = line.Open())
             {
-                ctx.BeginFigure(points[0], fill, false);
+                ctx.BeginFigure(points[0], false, false);
                 for (int i = 1; i < count; i++) ctx.LineTo(points[i], true, true);
-                if (fill)
-                {
-                    ctx.LineTo(new(points[^1].X, h - 4), false, false);
-                    ctx.LineTo(new(points[0].X, h - 4), false, false);
-                }
             }
             line.Freeze();
-            Brush? area = fill ? new LinearGradientBrush(Color.FromArgb(48, 85, 229, 192), Color.FromArgb(0, 85, 229, 192), 90) : null;
-            dc.DrawGeometry(area, new Pen(brush, thickness) { LineJoin = PenLineJoin.Round }, line);
+            dc.DrawGeometry(null, new Pen(brush, thickness) { LineJoin = PenLineJoin.Round }, line);
         }
-        Plot(raw, RawInk, 1.25, false);
-        Plot(filtered, Accent, 2.3, true);
-        dc.DrawEllipse(Accent, new Pen(Paint("#102E2C"), 2), filtered[^1], 4.6, 4.6);
+        Plot(raw, RawInk, 1.25);
+        Plot(filtered, Accent, 2.3);
     }
 }
 
@@ -77,7 +68,7 @@ internal sealed class LevelMeter : FrameworkElement
         for (int i = 0; i < n; i++)
         {
             bool active = i * 255 < _level * n;
-            dc.DrawRoundedRectangle(active ? Accent : Line, null, new Rect(i * w, 0, w - 2, ActualHeight), 2, 2);
+            dc.DrawRoundedRectangle(active ? Accent : Line, null, new Rect(i * w, 0, w - 2, ActualHeight), 1, 1);
         }
     }
 }

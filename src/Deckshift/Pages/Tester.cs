@@ -20,7 +20,7 @@ internal sealed partial class ControllerWindow
             Changed(true);
         }
         var progress = new ProgressBar { Height = 8 };
-        var button = Btn("Start calibration", () => { }, "target", true);
+        var button = Btn("Start calibration", () => { }, true);
         button.Click += (_, _) =>
         {
             button.IsEnabled = false;
@@ -77,19 +77,19 @@ internal sealed partial class ControllerWindow
 
     private FrameworkElement Tester()
     {
-        Header(Head("Input tester", 29), Row(
-            Btn("Calibrate", Calibrate, "target", ghost: true).MarginOf(0, 0, 8),
-            Btn("Test vibration", TestVibration, "vibe")));
+        Header(PageTitle("Input tester"), Row(
+            Btn("Calibrate", Calibrate, ghost: true).MarginOf(0, 0, 8),
+            Btn("Test vibration", TestVibration)));
         var diagram = new DeckView { Height = 231, Back = _testRear };
         var connected = new ContentControl();
         var hz = Text("— Hz", 14, Mid, true);
         var keys = Note("Press a button on the Deck to see its name.", 14);
         var left = new ProgressBar(); var right = new ProgressBar();
-        var l = Text("0%", 13, Accent); var r = Text("0%", 13, Accent);
+        var l = Text("0%", 14, High, true); var r = Text("0%", 14, High, true);
         var raw = Text("", 14, High, true, true);
         var motion = Text("", 14, High, true, true);
         var output = Note("Checking Windows…", 14);
-        var translated = Text("—", 14, Accent, true, true);
+        var translated = Text("—", 15, High, true, true);
         var preview = Text("",13,Mid,false,true);
         async void Check()
         {
@@ -99,22 +99,21 @@ internal sealed partial class ControllerWindow
             catch (Exception ex) { message = ex.Message; }
             await Dispatcher.InvokeAsync(() => output.Text = message);
         }
-        var top = Sides(Row(connected, hz.MarginOf(12), Text(_config.Source.External ? "Hold Select and press Circle to leave" : "Hold Steam + use the right pad to navigate", 13, Mid).MarginOf(18)), Btn(_testRear ? "Front view" : "Rear view",
-            () => { _testRear = !_testRear; RefreshPage(); }, "flip", ghost: true));
-        var page = Stack(
-            Card(Stack(top, diagram, keys.MarginOf(0, 8)), 16),
-            Columns(Card(Stack(Head("Triggers", 16),
-                Sides(Text("L2", 13, Mid), l).MarginOf(0, 12, 0, 6), left,
-                Sides(Text("R2", 13, Mid), r).MarginOf(0, 12, 0, 6), right)),
-                Card(Stack(Text("Left and right sticks", 13, Mid), raw.MarginOf(0, 4),
-                    Text("Gyro  ·  degrees per second", 13, Mid).MarginOf(0, 13), motion.MarginOf(0, 4)))).MarginOf(0, 14),
-            Card(Stack(Sides(Head("Mapped input",16),Text(Labels.Describe(Profile.Output),14,Accent,true)),
-                translated.MarginOf(0,6), preview.MarginOf(0,6))).MarginOf(0,14),
-            Card(Stack(Sides(Stack(Head("Windows detection", 16), output.MarginOf(0, 4)),
-                    Row(Glyph("refresh", "Check Windows devices", Check).MarginOf(0, 0, 6),
-                        Btn("Game Controllers", () => Try(() => Suite.Open("joy.cpl")), "out"))),
-                Note("Gamepad output pauses here. Switch to Game Controllers for live output. Detection can also include a matching physical pad.").MarginOf(0, 9))).MarginOf(0, 14));
-        _status = () => connected.Content = _state.Connected ? Badge("Live input", "Mint") : Badge(_config.Source.External ? "Waiting for pad" : "Waiting for Deck", "Gold");
+        var top = Sides(Row(connected, hz.MarginOf(12), Text(_config.Source.External ? "Hold Select and press Circle to leave" : "Hold Steam + use the right pad to navigate", 13, Mid).MarginOf(18)), TextLink(_testRear ? "Front view" : "Rear view",
+            () => { _testRear = !_testRear; RefreshPage(); }));
+        var page = Sections(
+            Stack(top, diagram.MarginOf(0, 4, 0, 0), keys.MarginOf(0, 8)),
+            Columns(Section("Triggers", Stack(
+                Sides(Text("L2", 14, Mid), l).MarginOf(0, 0, 0, 6), left,
+                Sides(Text("R2", 14, Mid), r).MarginOf(0, 12, 0, 6), right)),
+                Section("Sticks and gyro", Stack(Text("Left and right sticks", 13, Mid), raw.MarginOf(0, 3),
+                    Text("Gyro in degrees per second", 13, Mid).MarginOf(0, 11), motion.MarginOf(0, 3)))),
+            Section("Mapped input", Stack(translated, preview.MarginOf(0, 6)), Text(Labels.Describe(Profile.Output), 14, Mid)),
+            Section("Windows detection", Stack(output,
+                Note("Gamepad output pauses here. Switch to Game Controllers for live output. Detection can also include a matching physical pad.").MarginOf(0, 9)),
+                Row(Glyph("refresh", "Check Windows devices", Check).MarginOf(0, 0, 6),
+                    Btn("Game Controllers", () => Try(() => Suite.Open("joy.cpl"))))));
+        _status = () => connected.Content = _state.Connected ? Status("Live input", "Accent") : Status(_config.Source.External ? "Waiting for pad" : "Waiting for Deck", "Gold");
         long last = 0;
         _render = live =>
         {
@@ -125,7 +124,7 @@ internal sealed partial class ControllerWindow
             hz.Text = live.Rate == 0 ? "— Hz" : live.Rate + " Hz";
             var s = live.Raw;
             keys.Text = !live.Connected ? "Connect the selected controller to see live input." :
-                s.Buttons == DeckButton.None ? "Press any button or touch a pad." : string.Join("   ·   ", Enum.GetValues<DeckButton>().Where(b => b != 0 && s.Has(b)).Select(Labels.Describe));
+                s.Buttons == DeckButton.None ? "Press any button or touch a pad." : string.Join(", ", Enum.GetValues<DeckButton>().Where(b => b != 0 && s.Has(b)).Select(Labels.Describe));
             l.Text = s.LeftTrigger.ToString("P0"); r.Text = s.RightTrigger.ToString("P0");
             left.Value = s.LeftTrigger * 100; right.Value = s.RightTrigger * 100;
             raw.Text = live.Connected ? $"L  {s.LeftStick.X:F2}, {s.LeftStick.Y:F2}     R  {s.RightStick.X:F2}, {s.RightStick.Y:F2}" : "—";
@@ -140,7 +139,7 @@ internal sealed partial class ControllerWindow
                 var f = live.Output;
                 translated.Text = live.Connected ? DescribeOutput(f, Profile) : "Waiting for input";
                 preview.Text = !live.Connected ? "Check button destinations before opening a game." :
-                    Profile.ViceKeys ? (f.Driving ? "Driving" : "On foot") + "   ·   Y to enter or exit   ·   R5 to correct mode" : Profile.Virtual
+                    Profile.ViceKeys ? (f.Driving ? "Driving" : "On foot") + ". Y to enter or exit, R5 to correct the mode" : Profile.Virtual
                     ? $"Left stick {f.LeftStick.Length():P0}     Right stick {f.RightStick.Length():P0}     L2 {f.LeftTrigger:P0}     R2 {f.RightTrigger:P0}"
                     : $"Left click {(f.Keys.Has(1) ? "down" : "up")}     Right click {(f.Keys.Has(2) ? "down" : "up")}";
             }
@@ -174,6 +173,6 @@ internal sealed partial class ControllerWindow
         if (frame.Commands.HasFlag(Command.ShowController)) Add(ActionId.ShowController);
         if (frame.Commands.HasFlag(Command.GameBar)) Add(ActionId.GameBar);
         if (frame.Commands.HasFlag(Command.Overlay)) Add(ActionId.Overlay);
-        return names.Count == 0 ? "No button bindings active" : string.Join("   ·   ", names);
+        return names.Count == 0 ? "No button bindings active" : string.Join(", ", names);
     }
 }

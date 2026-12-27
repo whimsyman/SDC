@@ -16,14 +16,14 @@ internal sealed partial class ControllerWindow
             Sides(Text("Zombies", 14, Mid), Text(Link(BlackOpsFiles[2]), 14, High, true)).MarginOf(0, 8),
             Divider(15),
             Setting("Steam Input", "Release SDC’s controller for this game. Enable Steam Input in Steam and choose a gamepad layout.",
-                Btn("Use Steam", () => LinkBlackOps(true), "game", true)),
+                Btn("Use Steam", () => LinkBlackOps(true), true)),
             Divider(15),
             Setting("SDC Xbox", "Use XInput, a four-way D-pad and gentler aiming. In Steam, set Properties → Controller → Disable Steam Input for each mode.",
-                Btn("Use Xbox", () => LinkBlackOps(false), "game")),
+                Btn("Use Xbox", () => LinkBlackOps(false))),
             Divider(15),
             Note("Steam settings are yours to change. If the game sees no controller, check its controller option and restart it with your chosen route ready."),
-            Row(Btn("Open Steam", () => Try(() => Suite.Open("steam://open/settings/controller")), "out"),
-                Btn("Manage links", () => Navigate("profiles"), "profiles", ghost:true).MarginOf(8)).MarginOf(0, 16)), 586);
+            Row(Btn("Open Steam", () => Try(() => Suite.Open("steam://open/settings/controller"))),
+                Btn("Manage links", () => Navigate("profiles"), ghost:true).MarginOf(8)).MarginOf(0, 16)), 586);
     }
 
     private void LinkBlackOps(bool steam)

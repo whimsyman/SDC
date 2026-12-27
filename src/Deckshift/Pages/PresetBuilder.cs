@@ -67,12 +67,12 @@ internal sealed partial class ControllerWindow
                 Divider(15),
                 Setting("Start from", null, Pick("Starting layout", LayoutTitle(layout), _ =>
                     Choose("Starting layout", Enum.GetValues<Layout>().Select(value => (value, LayoutTitle(value))), layout,
-                        chosen => { layout = chosen; Draw(); }), "game", 244)));
+                        chosen => { layout = chosen; Draw(); }), 244)));
             if (gamepad)
                 body.Children.Add(Setting("Play style", null, Pick("Play style", style.ToString(), _ =>
                     Choose("Play style", Enum.GetValues<PlayStyle>().Select(value => (value, value.ToString())), style,
-                        chosen => { style = chosen; Draw(); }), "sliders", 244)).MarginOf(0, 10));
-            body.Children.Add(Box(Note(description, 14), Paint("#10161F"), 9, 14, Line).MarginOf(0, 15));
+                        chosen => { style = chosen; Draw(); }), 244)).MarginOf(0, 10));
+            body.Children.Add(Note(description, 14).MarginOf(0, 14));
             body.Children.Add(Option("Copy current preset", original.Name, layout == Layout.Copy, on =>
             {
                 layout = on ? Layout.Copy : Layout.Xbox;
@@ -80,8 +80,8 @@ internal sealed partial class ControllerWindow
                 Draw();
             }).MarginOf(0, 14));
             body.Children.Add(Divider(15));
-            var create = Btn("Create & link", () => Try(() => Save(true)), "game", true);
-            body.Children.Add(Row(create, Btn("Create preset", () => Try(() => Save(false)), "plus").MarginOf(9),
+            var create = Btn("Create & link", () => Try(() => Save(true)), true);
+            body.Children.Add(Row(create, Btn("Create preset", () => Try(() => Save(false))).MarginOf(9),
                 Btn("Cancel", Dismiss, ghost:true).MarginOf(8)));
             field.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Try(() => Save(false)); } };
             Sheet("New game preset", body, 552, field);
@@ -95,29 +95,29 @@ internal sealed partial class ControllerWindow
         void Submit() => Try(() => Link(profile, field.Text));
         field.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
         var choose = Pick("Link to preset", profile.Name, _ =>
-            Choose("Link to preset", _config.Profiles.Select(p => (p, p.Name)), profile, LinkGameDialog), "profiles", 225);
+            Choose("Link to preset", _config.Profiles.Select(p => (p, p.Name)), profile, LinkGameDialog), 225);
         var body = Stack(Setting("Use this preset", Labels.Describe(profile.Output), choose),
             Note("Choose the game itself instead of its launcher. Only the executable name is saved.").MarginOf(0, 11),
-            Divider(15), Columns(Btn("Browse EXE files", () => Try(() => LinkFile(profile)), "folder", true),
-                Btn("Open apps", () => RunningGames(profile), "game"), 10),
+            Divider(15), Columns(Btn("Browse EXE files", () => Try(() => LinkFile(profile)), true),
+                Btn("Open apps", () => RunningGames(profile)), 10),
             Note("Browse supports several files at once. Open apps lists running windows on this PC.").MarginOf(0, 9));
         if (_currentExe is { } current && !InputRouting.WindowsShell(current) && !InputRouting.SteamInterface(current))
         {
-            var recent = Btn("Link " + current, () => Try(() => Link(profile, current)), "plus", ghost:true);
+            var recent = Btn("Link " + current, () => Try(() => Link(profile, current)), ghost:true);
             recent.MaxWidth = 420;
             body.Children.Add(recent.MarginOf(0, 10));
         }
         body.Children.Add(Divider(15));
         body.Children.Add(Note("Or enter a filename, for example game.exe").MarginOf(0, 0, 0, 7));
         body.Children.Add(Sides(field, Row(Glyph("keyboard", "On-screen keyboard", () => Try(() => Suite.Open("osk.exe"))),
-            Btn("Link", Submit, "plus").MarginOf(7)).MarginOf(7)));
+            Btn("Link", Submit).MarginOf(7)).MarginOf(7)));
         body.Children.Add(Note(profile.Output == OutputKind.SteamInput ?
             _steam.DeckHidden ? "Steam is set to ignore the Deck. Let Steam use it again under Settings → Steam and the Deck." :
             "Steam will manage this game. Enable Steam Input for it in Steam." :
             "Linked presets take priority over Automatic. If a Steam game responds twice, disable Steam Input for that game.").MarginOf(0, 14));
         body.Children.Add(Divider(13));
-        body.Children.Add(Row(SmallLink("New preset", NewProfile), SmallLink("All links", () => ManageLinks()).MarginOf(14),
-            SmallLink("Game guides", GameGuides).MarginOf(14)));
+        body.Children.Add(Row(TextLink("New preset", NewProfile), TextLink("All links", () => ManageLinks()).MarginOf(14),
+            TextLink("Game guides", GameGuides).MarginOf(14)));
         Sheet("Link a game", body, 560);
     }
 
@@ -161,7 +161,7 @@ internal sealed partial class ControllerWindow
                 ManageLinks(links.Length == offset + 1 ? Math.Max(0, offset - 12) : offset);
             }).MarginOf(6))).MarginOf(0, 10));
         }
-        var actions = Row(Btn("Link game", () => LinkGameDialog(Profile), "plus", true));
+        var actions = Row(Btn("Link game", () => LinkGameDialog(Profile), true));
         if (offset > 0) actions.Children.Add(Btn("Previous", () => ManageLinks(offset - 12)).MarginOf(8));
         if (links.Length > offset + 12) actions.Children.Add(Btn("Next", () => ManageLinks(offset + 12)).MarginOf(8));
         list.Children.Add(actions.MarginOf(0, 18));
@@ -170,7 +170,7 @@ internal sealed partial class ControllerWindow
 
     private void GameGuides() => Sheet("Game guides", Stack(
         Note("Create a preset for any game or use one of these optional setups.", 14),
-        Divider(15), Setting("Any game", "Xbox, PlayStation, Steam Input or keyboard and mouse.", Btn("New preset", NewProfile, "plus", true)),
-        Divider(15), Setting("Black Ops II", "Choose Steam Input or Xbox for all three modes.", Btn("Choose route", BlackOpsDialog, "game")),
-        Divider(15), Setting("Vice City", "Classic PC, PS2, PS3 and Definitive Edition.", Btn("View presets", ViceCityDialog, "game"))), 556);
+        Divider(15), Setting("Any game", "Xbox, PlayStation, Steam Input or keyboard and mouse.", Btn("New preset", NewProfile, true)),
+        Divider(15), Setting("Black Ops II", "Choose Steam Input or Xbox for all three modes.", Btn("Choose route", BlackOpsDialog)),
+        Divider(15), Setting("Vice City", "Classic PC, PS2, PS3 and Definitive Edition.", Btn("View presets", ViceCityDialog))), 556);
 }

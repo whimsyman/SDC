@@ -155,7 +155,7 @@ internal abstract class FloatingWindow : Window
             // WS_POPUP, then WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST.
             WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000088, Width = 1, Height = 1
         });
-        _solid.CompositionTarget.BackgroundColor = Color.FromRgb(17, 21, 30);
+        _solid.CompositionTarget.BackgroundColor = ((SolidColorBrush)ColorOf("Base")).Color;
         bool shown = false;
         for (int i = 0; i < 30 && IsVisible; i++)
         {
@@ -279,7 +279,8 @@ internal sealed class MiniStats : FloatingWindow
     public MiniStats(ManagerState model) : base(true)
     {
         _model = model;
-        var box = Box(Row(Ui.Icon("pulse", 18, Accent).MarginOf(0, 0, 12), _label), Paint("#E612151E"), 9, 11, Line);
+        var box = Box(_label, Faded("Base", .92), Corner, 0, ColorOf("Track"));
+        _label.HorizontalAlignment = HorizontalAlignment.Center;
         box.Width = 460; box.Height = 48;
         Content = new Viewbox { Child = box };
         _model.Updated += Update;

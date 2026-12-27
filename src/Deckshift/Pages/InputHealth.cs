@@ -17,33 +17,27 @@ internal sealed partial class ControllerWindow
 
     private FrameworkElement HealthPage()
     {
-        Header(Head("Input health", 29), Row(
-            Btn("Reset counts", () => { _host?.ClearHealth(); Toast("Session counters reset."); }, "refresh", ghost:true).MarginOf(0, 0, 9),
-            Btn("Report a problem", ProblemDialog, "warning")));
+        Header(PageTitle("Input health"), Row(
+            Btn("Reset counts", () => { _host?.ClearHealth(); Toast("Session counters reset."); }, ghost:true).MarginOf(0, 0, 9),
+            Btn("Report a problem", ProblemDialog)));
         var face = Head("0   /   0", 25);
         var dpad = Head("0   /   0", 25);
         var steam = Head("0", 25);
         var hint = Note("", 14);
         var route = Text("No game input yet", 13, Mid, true);
         var counters = Text("", 13, Mid, false, true);
-        var badge = Badge("This session", "Mint", false);
-        Border Stats(string label, TextBlock value, string unit)
-        {
-            value.Foreground = Accent;
-            return Box(Stack(Text(label, 14, High, true), value.MarginOf(0, 5), Note(unit).MarginOf(0, 2)),
-                Paint("#10161F"), 10, 14, Line);
-        }
-        var dashboard = Card(Stack(Section("Game input", "pulse", route),
+        FrameworkElement Stats(string label, TextBlock value, string unit) =>
+            Stack(Text(label, 14), value.MarginOf(0, 3), Note(unit).MarginOf(0, 2));
+        var dashboard = Section("Game input", Stack(
             Columns(Columns(Stats("Face buttons", face, "Physical / virtual"),
                 Stats("D-pad", dpad, "Physical / virtual"), 12),
-                Stats("Left to Steam", steam, "Presses with SDC inactive"), 12, 2.04).MarginOf(0, 14),
-            hint.MarginOf(0, 12),
-            Sides(counters, SmallLink("Details", SignalDetails)).MarginOf(0, 6)), 18);
+                Stats("Left to Steam", steam, "Presses with SDC inactive"), 12, 2.04),
+            hint.MarginOf(0, 14),
+            Sides(counters, TextLink("Details", SignalDetails)).MarginOf(0, 6)), route);
         var choices = Segments(new[] { (Ownership.Automatic, "Automatic"), (Ownership.Sdc, "Prefer SDC"), (Ownership.Steam, "Prefer Steam") },
-            OwnerChoice, SetOwner, 37);
+            OwnerChoice, SetOwner);
         bool hidden = _steam.DeckHidden;
-        var owner = Card(Stack(Section("Controller ownership", "game", SmallLink("Steam help", SteamHelp)),
-            choices.MarginOf(0, 13),
+        var owner = Section("Controller ownership", Stack(choices,
             Note(OwnerChoice switch
             {
                 Ownership.Steam when hidden => "Steam is set to ignore the Deck, so its layouts can’t work. Let Steam use the Deck or choose Automatic.",
@@ -54,13 +48,13 @@ internal sealed partial class ControllerWindow
             }, 14).MarginOf(0, 10), Divider(),
             Setting("Steam and the Deck", hidden ? "Steam ignores the built-in controls." : "Keep your SDC layout in every Steam game.",
                 Btn(hidden ? "Change" : "Use SDC everywhere", SteamAccessDialog, primary: !hidden && _steam.Open)), Divider(),
-            Setting("Per-game setup", "Use a specific preset for any game.", Btn("Link game", () => LinkGameDialog(Profile), "game"))), 18);
-        var controls = Card(Stack(Section("Button response", "buttons", ProfilePicker(153)),
-            Note("A press registers immediately. Short release gaps are filtered to stop a single press from firing twice.").MarginOf(0, 10),
-            Divider(), Sides(Text("Buttons", 14, Mid), Text(DelayLabel(Profile.ButtonReleaseMs), 14, Accent, true)),
+            Setting("Per-game setup", "Use a specific preset for any game.", Btn("Link game", () => LinkGameDialog(Profile)))), TextLink("Steam help", SteamHelp));
+        var controls = Section("Button response", Stack(
+            Note("A press registers immediately. Short release gaps are filtered to stop a single press from firing twice.", 14),
+            Divider(), Sides(Text("Buttons", 14, Mid), Text(DelayLabel(Profile.ButtonReleaseMs), 14, High, true)),
             Sides(Text("D-pad", 14, Mid), Text(DelayLabel(Profile.DpadReleaseMs) +
-                (Profile.FourWayDpad ? "   ·   4-way" : "   ·   8-way"), 14, Accent, true)).MarginOf(0, 6),
-            Btn("Tune buttons", TuneButtons, "sliders").MarginOf(0, 15)), 18);
+                (Profile.FourWayDpad ? ", 4-way" : ", 8-way"), 14, High, true)).MarginOf(0, 6),
+            Btn("Tune buttons", TuneButtons).MarginOf(0, 15)), ProfilePicker(153));
         long last = 0;
         _render = _ =>
         {
@@ -74,15 +68,15 @@ internal sealed partial class ControllerWindow
             route.Text = h.LastRoute switch
             {
                 null => "No game input yet",
-                InputRoute.Sdc => "Last output   ·   " + Labels.Describe(h.LastOutput),
-                InputRoute.SteamMenu => "Steam menus   ·   SDC released",
-                _ => "Steam Input   ·   SDC released"
+                InputRoute.Sdc => "Last output: " + Labels.Describe(h.LastOutput),
+                InputRoute.SteamMenu => "Steam menus, SDC released",
+                _ => "Steam Input, SDC released"
             };
             hint.Text = HealthHint(h);
-            counters.Text = $"Gaps merged   {h.MergedButtons + h.MergedDpad:N0}     ·     Jumps filtered   {h.Jumps:N0}     ·     Game rumbles   {h.GameRumbles:N0}";
+            counters.Text = $"Gaps merged: {h.MergedButtons + h.MergedDpad:N0}     Jumps filtered: {h.Jumps:N0}     Game rumbles: {h.GameRumbles:N0}";
         };
-        return Stack(dashboard, Columns(owner, controls).MarginOf(0, 15), ReportsCard().MarginOf(0, 15),
-            Sides(Note("Physical / virtual counts cover SDC gamepad output. Remapping can change the totals."), badge).MarginOf(2, 13));
+        return Sections(dashboard, Columns(owner, controls), ReportsSection(),
+            Note("Physical / virtual counts cover SDC gamepad output in this session. Remapping can change the totals."));
     }
 
     private static string HealthHint(InputHealth h)
@@ -115,7 +109,7 @@ internal sealed partial class ControllerWindow
             LineItem("Windows delivery errors", h.WindowsErrors), LineItem("Game vibration starts", h.GameRumbles),
             LineItem("Haptic output errors", h.FeedbackErrors), Divider(),
             Note(h.Finding == InputFinding.None ? "No recurring fault detected by SDC." : HealthReport.Describe(h.Finding), 14),
-            Row(Btn("Refresh", SignalDetails, "refresh"), Btn("Report a problem", ProblemDialog, "warning").MarginOf(10)).MarginOf(0, 16)), 535);
+            Row(Btn("Refresh", SignalDetails), Btn("Report a problem", ProblemDialog).MarginOf(10)).MarginOf(0, 16)), 535);
     }
 
     private static string DelayLabel(int n) => n == 0 ? "Off" : n + " ms";
@@ -136,7 +130,7 @@ internal sealed partial class ControllerWindow
             body.Children.Add(Option("Ignore stray pad touches", "Keep automatic pads from adding directions or stick movement. Clicks and explicit mappings still work.",
                 p.GuardPadTouches, on => { p.GuardPadTouches = on; Changed(); }).MarginOf(0, 16));
         body.Children.Add(Divider(14));
-        body.Children.Add(Row(Btn("Done", () => { Dismiss(); RefreshPage(); }, "check", true),
+        body.Children.Add(Row(Btn("Done", () => { Dismiss(); RefreshPage(); }, true),
             Btn("Restore defaults", () =>
             {
                 p.ButtonReleaseMs = 12; p.DpadReleaseMs = 20; p.FourWayDpad = false; p.GuardPadTouches = true;

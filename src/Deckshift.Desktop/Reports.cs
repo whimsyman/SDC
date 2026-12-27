@@ -33,37 +33,37 @@ public abstract partial class Shell
             Try(() => Reports?.Choose(on));
             if (on) Toast("Thanks. You can turn this off in Settings.");
         }
-        FrameworkElement Point(string icon, string text) => Sides(Text(text, 14, High, false, true), null, Ui.Icon(icon, 17, Accent).MarginOf(0, 1, 12)).MarginOf(0, 6);
+        FrameworkElement Point(string text) => Text(text, 14, High, false, true).MarginOf(0, 8);
         Sheet("Help fix SDC automatically?", Stack(
             Note("Say yes once and SDC reports its own errors from then on. The totals also show which controls need work.", 14),
             Divider(14), Head("What it sends", 16),
-            Point("warning", "Errors and crashes, with personal details removed"),
-            Point("buttons", "How often and how long each Deck control is pressed, and where the sticks rest"),
-            Point("game", "Names of games you play with SDC, the controller used and your control settings"),
-            Point("info", "SDC and Windows version, and which Deck you have"),
+            Point("Errors and crashes, with personal details removed"),
+            Point("How often and how long each Deck control is pressed, and where the sticks rest"),
+            Point("Names of games you play with SDC, the controller used and your control settings"),
+            Point("SDC and Windows version, and which Deck you have"),
             Divider(14), Head("What it never sends", 16),
-            Point("x", "What you type, the order of your presses, or the names of other apps"),
-            Point("x", "Your name, accounts, files or address"),
+            Point("What you type, the order of your presses, or the names of other apps"),
+            Point("Your name, accounts, files or address"),
             Note($"Reports go to a private page for the maker of SDC and are deleted after {KeepDays} days. They carry a random number, not your name.").MarginOf(0, 10),
-            Row(Btn("Turn on", () => Answer(true), "check", true), Btn("No thanks", () => Answer(false), ghost: true).MarginOf(10)).MarginOf(0, 14)), 560);
+            Row(Btn("Turn on", () => Answer(true), primary: true), Btn("No thanks", () => Answer(false), ghost: true).MarginOf(10)).MarginOf(0, 14)), 560);
     }
 
-    protected FrameworkElement ReportsCard()
+    protected FrameworkElement ReportsSection()
     {
         bool on = Reports?.On == true;
         int waiting = Reports?.Waiting().Length ?? 0;
         string state = !on ? "Off. Errors stay on this PC." : waiting > 0 ? $"On. {waiting} waiting to be sent." :
             Reports?.LastSent is { } sent ? $"On. Last sent at {sent.ToLocalTime():t}." : "On.";
-        return Card(Stack(Head("Error reports"), Divider(14),
+        return Section("Error reports", Rows(
             Setting("Send errors and control totals", state, Switch("Send errors and control totals", on, value =>
             {
                 Try(() => Reports?.Choose(value));
                 RefreshPage();
-            })), Divider(),
+            })),
             Setting("Something not working?", "Say what went wrong in a few words. It is sent once, even when automatic reports are off.",
-                Btn("Report a problem", ProblemDialog, "warning")),
-            Row(Btn("See what is sent", ReportPreview, "info", ghost: true),
-                Btn("Delete my reports", () => Confirm("Delete your reports?", "This removes every report from this PC, here and on the private page.", "Delete", ForgetReports), "x", ghost: true).MarginOf(8)).MarginOf(0, 10)));
+                Btn("Report a problem", ProblemDialog)),
+            Row(Btn("See what is sent", ReportPreview),
+                Btn("Delete my reports", () => Confirm("Delete your reports?", "This removes every report from this PC, here and on the private page.", "Delete", ForgetReports), ghost: true).MarginOf(8))));
     }
 
     private async void ForgetReports()
@@ -90,7 +90,7 @@ public abstract partial class Shell
     {
         var note = new TextBox { Text = written, MaxLength = 600, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 104, MaxHeight = 160,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto }.Named("What went wrong");
-        var send = Btn("Send", () => { }, "out", true);
+        var send = Btn("Send", () => { }, primary: true);
         send.Click += async (_, _) =>
         {
             if (Reports == null) { Dismiss(); return; }
