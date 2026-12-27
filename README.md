@@ -1,6 +1,6 @@
 # SDC and Deck Manager for Windows
 
-**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.3.5/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.3.5/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.3.5)
+**[Download the Windows installer](https://github.com/whimsyman/SDC/releases/download/v1.3.6/SDC-Setup-x64.exe)** · [Portable ZIP](https://github.com/whimsyman/SDC/releases/download/v1.3.6/SDC-Portable-x64.zip) · [Release notes, source and checksums](https://github.com/whimsyman/SDC/releases/tag/v1.3.6)
 
 **One installer sets up both apps** for Steam Deck LCD and OLED running Windows x64. Each app can start in the tray at sign-in. Both startup options are checked by default. Choose the device drivers separately in Deck Manager.
 
@@ -11,7 +11,7 @@
 
 **Upgrading from v1.0.0?** Exit both tray apps and run the new installer once. Starting with v1.1.0, both apps share [automatic release downloads](#app-updates). Your existing profiles stay in place.
 
-**New in 1.3.5** · Xbox One shows up in Windows and in games, opening the ••• menu no longer minimizes most fullscreen games, and controls keep responding when a game uses the whole processor. 1.3.4 added [one controller choice for every game](#one-controller-choice-for-every-game) and optional [error reports](#reports-and-privacy). Use **Settings → App updates → Check now** with prereleases enabled.
+**New in 1.3.6** · Both apps have a flatter, quieter look with fewer boxes and icons. Controls, profiles and settings work as before. 1.3.5 made Xbox One show up in Windows and in games, stopped the ••• menu from minimizing most fullscreen games, and kept controls responding when a game uses the whole processor. 1.3.4 added [one controller choice for every game](#one-controller-choice-for-every-game) and optional [error reports](#reports-and-privacy). Use **Settings → App updates → Check now** with prereleases enabled.
 
 This independent, unsigned preview was tested on a Windows PC with simulated Deck input and live virtual Windows XInput, HID and DirectInput devices. [Physical Deck and game checks](#physical-deck-acceptance-checks) are still required.
 
@@ -101,7 +101,7 @@ Under **Feedback presets**, choose **Deck touch** for texture and scroll ticks, 
 
 Open **Mouse & haptics → Haptics**. Choose your profile and check the master and side levels. Use **Test left**, **Test right**, then **Test both**. The meters show the commands SDC requests. They cannot measure the physical actuators.
 
-![Left and right output tests with sample game feedback](docs/screens/haptics.png)
+![Left and right output tests with strength and local feedback settings](docs/screens/haptics.png)
 
 | What you see | What to try |
 | --- | --- |
